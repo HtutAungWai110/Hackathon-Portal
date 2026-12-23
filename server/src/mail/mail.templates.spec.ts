@@ -3,6 +3,8 @@ import { escapeHtml, renderMail } from './mail.templates.js';
 
 const VERIFY_URL =
   'http://localhost:5173/login?verified=true&token=abc.def-ghi';
+const APPLICATION_URL =
+  'http://localhost:5173/hackathon/your-application?id=event_1';
 
 function job(overrides: Partial<MailJobData> = {}): MailJobData {
   return {
@@ -61,6 +63,59 @@ describe('renderMail', () => {
     expect(message.text).toContain('reset the password');
     expect(message.text).toContain(VERIFY_URL);
     expect(message.url).toBe(VERIFY_URL);
+  });
+
+  it('paints an acceptance with the success accent and no reason block', () => {
+    const message = renderMail(
+      job({
+        kind: 'application-accepted',
+        url: APPLICATION_URL,
+        eventTitle: 'Winter Jam',
+      }),
+      'Hackathon Portal',
+    );
+
+    expect(message.subject).toBe(
+      "You're in: Winter Jam accepted your application",
+    );
+    expect(message.text).toContain("You've been selected");
+    expect(message.html).toContain('#c8ff4d');
+    expect(message.html).not.toContain('Reason from the organiser');
+  });
+
+  it('shows and escapes the organiser reason on a rejection', () => {
+    const message = renderMail(
+      job({
+        kind: 'application-rejected',
+        url: APPLICATION_URL,
+        eventTitle: 'Winter Jam',
+        reason: 'Portfolio <thin> & late',
+      }),
+      'Hackathon Portal',
+    );
+
+    expect(message.subject).toBe(
+      'An update on your application to Winter Jam',
+    );
+    expect(message.html).toContain('#ff4d7a');
+    expect(message.html).toContain('Portfolio &lt;thin&gt; &amp; late');
+    expect(message.html).not.toContain('<thin>');
+    expect(message.text).toContain('Reason from the organiser:');
+    expect(message.text).toContain('Portfolio <thin> & late');
+  });
+
+  it('omits the reason block when a rejection carries no note', () => {
+    const message = renderMail(
+      job({
+        kind: 'application-rejected',
+        url: APPLICATION_URL,
+        eventTitle: 'Winter Jam',
+      }),
+      'Hackathon Portal',
+    );
+
+    expect(message.html).not.toContain('Reason from the organiser');
+    expect(message.text).not.toContain('Reason from the organiser');
   });
 });
 

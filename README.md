@@ -63,7 +63,7 @@ belong in the owning feature's CSS or in `client/src/index.css`.
     │   ├── mail/             queue, worker, templates, transports
     │   ├── uploads/          multipart uploads and the image bucket
     │   ├── prisma/           PrismaService and its module
-    │   ├── config/           environment validation, Redis config
+    │   ├── config/           environment validation, Redis and client origin config
     │   ├── generated/        generated Prisma client, do not edit
     │   ├── main.ts           bootstrap, CORS, static assets, validation
     │   └── app.module.ts     module wiring and global guards
@@ -200,7 +200,8 @@ An application starts `IN_PROGRESS`. An admin decision moves it to `ACCEPTED` or
 and a rejection may store the admin's optional `reasonForRejection`. The decision updates the
 row rather than deleting it, so the applicant can always read the application and its outcome
 back from `GET /events/:id/registration/details`. Both outcomes are announced through a
-notification whose `data.kind` is `event.applicationAccepted` or `event.applicationRejected`.
+notification whose `data.kind` is `event.applicationAccepted` or `event.applicationRejected`,
+and mailed through the BullMQ queue, which the worker renders and sends.
 
 ## How a request moves
 

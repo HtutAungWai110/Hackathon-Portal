@@ -4,8 +4,10 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
+import { ConfigService } from '@nestjs/config';
 import { Prisma } from '../generated/prisma/client.js';
 import type { PublicUser } from '../auth/session/public-user.js';
+import { MailService } from '../mail/mail.service.js';
 import { NotificationsService } from '../notifications/notifications.service.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import type { CreateEventDto } from './dto/create-event.dto.js';
@@ -13,8 +15,10 @@ import type { CreateSponsorDto } from './dto/create-sponsor.dto.js';
 import type { ReplaceEventDto } from './dto/replace-event.dto.js';
 import { EventsService } from './events.service.js';
 
-const STARTS_AT = '2026-12-01T09:00:00.000Z';
-const ENDS_AT = '2026-12-03T18:00:00.000Z';
+// Far enough out that "registration is open" does not expire as the clock
+// moves; a test that needs a closed event sets its own past deadline.
+const STARTS_AT = '2099-12-01T09:00:00.000Z';
+const ENDS_AT = '2099-12-03T18:00:00.000Z';
 
 function eventInput(overrides: Partial<CreateEventDto> = {}): CreateEventDto {
   return {
@@ -86,6 +90,8 @@ type PrismaMock = {
     findFirst: ReturnType<typeof vi.fn>;
     findMany: ReturnType<typeof vi.fn>;
     count: ReturnType<typeof vi.fn>;
+    update: ReturnType<typeof vi.fn>;
+    delete: ReturnType<typeof vi.fn>;
   };
   user: {
     findMany: ReturnType<typeof vi.fn>;
@@ -109,6 +115,7 @@ function applicant(): PublicUser {
 describe('EventsService', () => {
   let service: EventsService;
   let notifications: NotificationsService;
+  let mail: { enqueue: ReturnType<typeof vi.fn> };
   let prisma: PrismaMock;
 
   beforeEach(async () => {
@@ -138,6 +145,8 @@ describe('EventsService', () => {
         findFirst: vi.fn(),
         findMany: vi.fn(),
         count: vi.fn(),
+        update: vi.fn(),
+        delete: vi.fn(),
       },
       user: {
         findMany: vi.fn().mockResolvedValue([]),
@@ -149,11 +158,17 @@ describe('EventsService', () => {
         EventsService,
         { provide: PrismaService, useValue: prisma },
         { provide: NotificationsService, useValue: { notify: vi.fn() } },
+        { provide: MailService, useValue: { enqueue: vi.fn() } },
+        {
+          provide: ConfigService,
+          useValue: { get: vi.fn().mockReturnValue(undefined) },
+        },
       ],
     }).compile();
 
     service = module.get<EventsService>(EventsService);
     notifications = module.get<NotificationsService>(NotificationsService);
+    mail = module.get(MailService);
   });
 
   describe('list', () => {
@@ -566,6 +581,97 @@ describe('EventsService', () => {
         service.listRegistrations('missing'),
       ).rejects.toBeInstanceOf(NotFoundException);
       expect(prisma.applications.findMany).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('decideRegistration', () => {
+    const APPLICATION = {
+      id: 'app_1',
+      additionalMessage: 'I build things.',
+      companyName: null,
+      companyEmail: null,
+      status: 'IN_PROGRESS',
+      reasonForRejection: null,
+      applicationDate: new Date('2026-11-16T10:00:00.000Z'),
+      user: {
+        id: 'user_1',
+        name: 'Avery Jumps',
+        email: 'avery@example.com',
+        image: null,
+      },
+      applier: 'user_1',
+      event: { title: 'Winter Jam' },
+    };
+
+    beforeEach(() => {
+      prisma.hackathonEvent.findUnique.mockResolvedValue({ id: 'event_1' });
+    });
+
+    it('accepts and queues the themed acceptance mail', async () => {
+      prisma.applications.findFirst.mockResolvedValue(APPLICATION);
+      prisma.applications.update.mockResolvedValue({
+        ...APPLICATION,
+        status: 'ACCEPTED',
+      });
+
+      await service.decideRegistration('event_1', 'app_1', {
+        action: 'accept',
+      });
+
+      expect(prisma.applications.update).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: { status: 'ACCEPTED', reasonForRejection: null },
+        }),
+      );
+      expect(mail.enqueue).toHaveBeenCalledWith({
+        kind: 'application-accepted',
+        to: 'avery@example.com',
+        url: 'http://localhost:5173/hackathon/your-application?id=event_1',
+        eventTitle: 'Winter Jam',
+      });
+    });
+
+    it('rejects with the trimmed reason and keeps the row', async () => {
+      prisma.applications.findFirst.mockResolvedValue(APPLICATION);
+      prisma.applications.update.mockResolvedValue({
+        ...APPLICATION,
+        status: 'REJECTED',
+        reasonForRejection: 'Portfolio was thin.',
+      });
+
+      await service.decideRegistration('event_1', 'app_1', {
+        action: 'reject',
+        reason: '  Portfolio was thin.  ',
+      });
+
+      expect(prisma.applications.update).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: {
+            status: 'REJECTED',
+            reasonForRejection: 'Portfolio was thin.',
+          },
+        }),
+      );
+      expect(prisma.applications.delete).not.toHaveBeenCalled();
+      expect(mail.enqueue).toHaveBeenCalledWith(
+        expect.objectContaining({
+          kind: 'application-rejected',
+          reason: 'Portfolio was thin.',
+        }),
+      );
+    });
+
+    it('still answers the decision when the mail queue is down', async () => {
+      prisma.applications.findFirst.mockResolvedValue(APPLICATION);
+      prisma.applications.update.mockResolvedValue({
+        ...APPLICATION,
+        status: 'ACCEPTED',
+      });
+      mail.enqueue.mockRejectedValueOnce(new Error('redis is down'));
+
+      await expect(
+        service.decideRegistration('event_1', 'app_1', { action: 'accept' }),
+      ).resolves.toEqual(expect.objectContaining({ id: 'app_1' }));
     });
   });
 

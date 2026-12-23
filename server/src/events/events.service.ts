@@ -5,8 +5,11 @@ import {
   Logger,
   NotFoundException,
 } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
 import { Prisma } from '../generated/prisma/client.js';
 import type { PublicUser } from '../auth/session/public-user.js';
+import { clientOriginFrom } from '../config/client-origins.js';
+import { MailService } from '../mail/mail.service.js';
 import { NotificationsService } from '../notifications/notifications.service.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import type { CreateEventDto } from './dto/create-event.dto.js';
@@ -153,6 +156,8 @@ export class EventsService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly notifications: NotificationsService,
+    private readonly mail: MailService,
+    private readonly config: ConfigService,
   ) {}
 
   /** The public calendar: published and finished events, soonest first. */
@@ -468,7 +473,11 @@ export class EventsService {
     await this.requireEvent(eventId);
     const application = await this.prisma.applications.findFirst({
       where: { id: registrationId, eventId },
-      select: { ...APPLICATION_SELECT, applier: true },
+      select: {
+        ...APPLICATION_SELECT,
+        applier: true,
+        event: { select: { title: true } },
+      },
     });
     if (application === null) {
       throw new NotFoundException('No application with that id on this event.');
@@ -488,6 +497,8 @@ export class EventsService {
       select: APPLICATION_SELECT,
     });
 
+    const applicationPath = `/hackathon/your-application?id=${encodeURIComponent(eventId)}`;
+
     try {
       await this.notifications.notify([
         {
@@ -503,13 +514,29 @@ export class EventsService {
             eventId,
             applicationId: registrationId,
             ...(accepted ? {} : { reason: rejectionReason }),
-            link: `/hackathon/your-application?id=${encodeURIComponent(eventId)}`,
+            link: applicationPath,
           },
         },
       ]);
     } catch (error) {
       this.logger.error(
         `Could not notify applicant of the decision: ${describeError(error)}`,
+      );
+    }
+
+    // The worker renders and sends this; an unreachable queue costs the
+    // applicant an email but never the decision that is already stored.
+    try {
+      await this.mail.enqueue({
+        kind: accepted ? 'application-accepted' : 'application-rejected',
+        to: application.user.email,
+        url: `${clientOriginFrom(this.config)}${applicationPath}`,
+        eventTitle: application.event.title,
+        ...(rejectionReason === null ? {} : { reason: rejectionReason }),
+      });
+    } catch (error) {
+      this.logger.error(
+        `Could not queue decision mail to ${application.user.email}: ${describeError(error)}`,
       );
     }
     return updated;
