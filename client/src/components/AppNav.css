@@ -82,12 +82,27 @@
 .app-nav__user {
   max-width: 22ch;
   overflow: hidden;
+  border-bottom: 2px solid transparent;
   font-family: var(--font-mono);
   font-size: 11px;
   letter-spacing: 0.08em;
   color: var(--color-muted);
+  text-decoration: none;
   text-overflow: ellipsis;
   white-space: nowrap;
+  transition:
+    color 120ms ease,
+    border-color 120ms ease;
+}
+
+.app-nav__user:hover {
+  border-bottom-color: var(--color-signal);
+  color: var(--color-signal);
+}
+
+.app-nav__user--active {
+  border-bottom-color: var(--color-signal);
+  color: var(--color-chalk);
 }
 
 .app-nav__error {

@@ -2,6 +2,7 @@ import { useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router';
 import { AppNav } from '../../components/AppNav';
 import { StatusScreen } from '../../components/StatusScreen';
+import { UserAvatar } from '../../components/UserAvatar';
 import { ApiError } from '../../lib/api-client';
 import { apiAssetUrl } from '../../lib/api-config';
 import { authErrorMessage } from '../../lib/auth-error';
@@ -10,9 +11,11 @@ import { editHackathonPath, registrationsPath } from '../admin/paths';
 import { useSession } from '../auth/session';
 import { DescriptionText } from './DescriptionText';
 import { EventRegistrationAction } from './EventRegistrationAction';
+import { EventTeams } from './EventTeams';
 import { HackathonLightbox } from './HackathonLightbox';
 import type { PublicHackathon } from './hackathon-api';
 import { useHackathon } from './use-hackathon';
+import { useHackathonParticipants } from './use-hackathon-participants';
 import './hackathon.css';
 /** Extra copy for the statuses a visitor would not normally reach. */
 const STATUS_NOTES: Record<PublicHackathon['status'], string | null> = {
@@ -42,13 +45,24 @@ function heroLine(event: PublicHackathon): string {
 export function HackathonDetailPage() {
   const [search] = useSearchParams();
   const id = (search.get('id') ?? '').trim();
+  const focusTeamId = (search.get('teamId') ?? '').trim();
+  const focusUserId = (search.get('userId') ?? '').trim();
   const session = useSession();
   const isAdmin = session.data?.user.role === 'admin';
   const event = useHackathon(id, { admin: isAdmin, enabled: session.isFetched });
   const [viewer, setViewer] = useState<number | null>(null);
   const viewerTrigger = useRef<HTMLButtonElement | null>(null);
   const data = event.data;
+  const isPublicEvent =
+    data !== undefined &&
+    (data.status === 'PUBLISHED' || data.status === 'COMPLETED');
+  const participants = useHackathonParticipants(id, isPublicEvent);
+  const participantRows = participants.data ?? [];
   const isParticipant = session.data?.user.role === 'participant';
+  const viewerId = session.data?.user.id ?? null;
+  const viewerIsAccepted =
+    viewerId !== null &&
+    participantRows.some((participant) => participant.id === viewerId);
   // A signed out visitor is offered a way in; the register control itself only
   // exists for an account that can actually hold a place.
   const promptedToSignIn =
@@ -287,8 +301,93 @@ export function HackathonDetailPage() {
                     </ul>
                   </section>
                 ) : null}
+
+                {isPublicEvent ? (
+                  <section
+                    className="hackathon-participants"
+                    aria-labelledby="hackathon-participants-title"
+                  >
+                    <h2
+                      className="hackathon-section__title"
+                      id="hackathon-participants-title"
+                    >
+                      Participants
+                      {participants.isSuccess ? (
+                        <span className="hackathon-participants__count">
+                          {participantRows.length}
+                        </span>
+                      ) : null}
+                    </h2>
+
+                    {participants.isPending ? (
+                      <p className="hackathon-participants__note" role="status">
+                        Loading participants…
+                      </p>
+                    ) : null}
+
+                    {participants.error !== null ? (
+                      <div
+                        className="hackathon-participants__error"
+                        role="alert"
+                      >
+                        <p>{authErrorMessage(participants.error)}</p>
+                        <button
+                          className="text-link"
+                          type="button"
+                          onClick={() => void participants.refetch()}
+                        >
+                          Try again
+                        </button>
+                      </div>
+                    ) : null}
+
+                    {participants.isSuccess && participantRows.length === 0 ? (
+                      <p className="hackathon-participants__note">
+                        No accepted participants yet.
+                      </p>
+                    ) : null}
+
+                    {participantRows.length > 0 ? (
+                      <ul className="hackathon-participant-list">
+                        {participantRows.map((participant) => (
+                          <li
+                            className="hackathon-participant"
+                            key={participant.id}
+                          >
+                            <span className="hackathon-participant__identity">
+                              <UserAvatar
+                                name={participant.name}
+                                image={participant.image}
+                                className="hackathon-participant__avatar"
+                              />
+                              <span className="hackathon-participant__name">
+                                {participant.name}
+                              </span>
+                            </span>
+                            <span className="hackathon-participant__points">
+                              {participant.points}{' '}
+                              {participant.points === 1 ? 'pt' : 'pts'}
+                            </span>
+                          </li>
+                        ))}
+                      </ul>
+                    ) : null}
+                  </section>
+                ) : null}
               </aside>
             </div>
+
+            {isPublicEvent ? (
+              <EventTeams
+                eventId={data.id}
+                eventTitle={data.title}
+                status={data.status}
+                viewerId={viewerId}
+                viewerIsParticipant={viewerIsAccepted}
+                focusTeamId={focusTeamId.length > 0 ? focusTeamId : null}
+                focusUserId={focusUserId.length > 0 ? focusUserId : null}
+              />
+            ) : null}
           </article>
         ) : null}
       </main>

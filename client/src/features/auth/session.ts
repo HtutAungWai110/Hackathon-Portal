@@ -5,8 +5,14 @@ import {
   exchangeSession,
   fetchSession,
   logoutSession,
+  updateProfile,
+  uploadAvatar,
 } from '../../lib/session-api';
-import type { AuthSession, AuthUser } from '../../lib/session-api';
+import type {
+  AuthSession,
+  AuthUser,
+  UpdateProfileInput,
+} from '../../lib/session-api';
 import { useAuthStore } from './auth-store';
 
 export const sessionKeys = {
@@ -100,6 +106,34 @@ export function useSignUp() {
         updatedAt: new Date(data.user.updatedAt).toISOString(),
       };
       useAuthStore.getState().setPendingVerification(created);
+    },
+  });
+}
+
+export function useUpdateProfile() {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: (input: UpdateProfileInput) => updateProfile(input),
+    onSuccess: (session) => {
+      // The mutation returns the updated session record, so the nav and the
+      // profile screen both read the new name immediately.
+      queryClient.setQueryData<AuthSession | null>(sessionKeys.all, session);
+      useAuthStore.getState().setSession(session);
+    },
+  });
+}
+
+export function useUploadAvatar() {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: (file: File) => uploadAvatar(file),
+    onSuccess: (session) => {
+      // The upload answers the updated session record, so the new avatar URL
+      // replaces the old one everywhere without a refetch.
+      queryClient.setQueryData<AuthSession | null>(sessionKeys.all, session);
+      useAuthStore.getState().setSession(session);
     },
   });
 }

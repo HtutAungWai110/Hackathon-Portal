@@ -14,19 +14,23 @@ describe('UploadsService', () => {
     service = module.get<UploadsService>(UploadsService);
   });
 
-  it('creates the images folder before the first upload needs it', async () => {
+  it('creates the upload folders before the first upload needs them', async () => {
     await service.onModuleInit();
 
-    const stats = await stat(service.eventImagesDir);
-    expect(stats.isDirectory()).toBe(true);
+    const images = await stat(service.eventImagesDir);
+    const avatars = await stat(service.avatarsDir);
+    expect(images.isDirectory()).toBe(true);
+    expect(avatars.isDirectory()).toBe(true);
   });
 
-  it('points at the folder the static handler serves under /bucket', () => {
+  it('points at the folders the static handler serves under /bucket', () => {
     expect(service.eventImagesDir).toBe(
       join(process.cwd(), 'bucket', 'event_images'),
     );
     expect(service.publicUrl('123-photo.png')).toBe(
       '/bucket/event_images/123-photo.png',
     );
+    expect(service.avatarsDir).toBe(join(process.cwd(), 'bucket', 'avatar'));
+    expect(service.avatarPublicUrl('me.png')).toBe('/bucket/avatar/me.png');
   });
 });

@@ -35,4 +35,8 @@ export class ListRegistrationsQueryDto {
   @IsString()
   @MaxLength(64)
   readonly registrationId?: string;
+
+  @IsOptional()
+  @IsIn(['IN_PROGRESS', 'ACCEPTED', 'REJECTED'])
+  readonly status?: string;
 }

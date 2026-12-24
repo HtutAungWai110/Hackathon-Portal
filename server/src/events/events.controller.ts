@@ -27,6 +27,13 @@ export class EventsController {
     return this.events.findOne(id);
   }
 
+  /** The accepted participants of a public event, with their points. */
+  @Get(':id/participants')
+  @AllowAnonymous()
+  participants(@Param('id') id: string) {
+    return this.events.getPublicParticipants(id);
+  }
+
   /** Whether this visitor holds a place, and whether registering is open. */
   @Get(':id/registration')
   registration(@Param('id') id: string, @CurrentUser() user: PublicUser) {

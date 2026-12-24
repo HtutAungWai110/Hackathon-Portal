@@ -118,4 +118,16 @@ export class AdminEventsController {
   ) {
     return this.events.decideRegistration(id, registrationId, body);
   }
+
+  /**
+   * Get all participants for an event with their points total.
+   * Points are awarded per accepted application (1 point each).
+   */
+  @Get('events/:id/participants')
+  @Roles(['admin'])
+  async getParticipants(
+    @Param('id') id: string,
+  ) {
+    return this.events.getParticipantsWithPoints(id);
+  }
 }

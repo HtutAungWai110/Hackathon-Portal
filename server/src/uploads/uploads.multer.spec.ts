@@ -1,6 +1,7 @@
 import { BadRequestException } from '@nestjs/common';
 import { Readable } from 'node:stream';
 import {
+  avatarMulterOptions,
   eventImageMulterOptions,
   MAX_EVENT_IMAGES,
   MAX_IMAGE_BYTES,
@@ -53,5 +54,30 @@ describe('eventImageMulterOptions', () => {
     const [error, accepted] = callback.mock.calls[0] as [unknown, boolean];
     expect(error).toBeInstanceOf(BadRequestException);
     expect(accepted).toBe(false);
+  });
+});
+
+describe('avatarMulterOptions', () => {
+  it('accepts one image with the same size cap', () => {
+    expect(avatarMulterOptions().limits).toEqual({
+      fileSize: MAX_IMAGE_BYTES,
+      files: 1,
+    });
+  });
+
+  it('accepts and rejects the same image types as event images', () => {
+    const accepted = vi.fn();
+    avatarMulterOptions().fileFilter(undefined, fileOf('image/png'), accepted);
+    expect(accepted).toHaveBeenCalledWith(null, true);
+
+    const rejected = vi.fn();
+    avatarMulterOptions().fileFilter(
+      undefined,
+      fileOf('image/svg+xml'),
+      rejected,
+    );
+    const [error, acceptFile] = rejected.mock.calls[0] as [unknown, boolean];
+    expect(error).toBeInstanceOf(BadRequestException);
+    expect(acceptFile).toBe(false);
   });
 });

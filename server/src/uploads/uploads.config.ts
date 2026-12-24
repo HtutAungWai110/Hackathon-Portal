@@ -6,6 +6,9 @@ export const BUCKET_FOLDER = 'bucket';
 /** Where event images live inside the bucket. */
 export const EVENT_IMAGES_FOLDER = 'event_images';
 
+/** Where account avatars live inside the bucket. */
+export const AVATAR_FOLDER = 'avatar';
+
 /** The prefix `useStaticAssets` serves the bucket under. */
 export const BUCKET_URL_PREFIX = '/bucket';
 
@@ -28,4 +31,14 @@ export function eventImagesDirectory(): string {
 /** The value an event stores in `imageUrls` for an uploaded file. */
 export function eventImageUrl(filename: string): string {
   return `${BUCKET_URL_PREFIX}/${EVENT_IMAGES_FOLDER}/${filename}`;
+}
+
+/** `<bucket>/avatar`, absolute. */
+export function avatarsDirectory(): string {
+  return join(resolveBucketRoot(), AVATAR_FOLDER);
+}
+
+/** The value a user stores in `image` for an uploaded avatar. */
+export function avatarUrl(filename: string): string {
+  return `${BUCKET_URL_PREFIX}/${AVATAR_FOLDER}/${filename}`;
 }

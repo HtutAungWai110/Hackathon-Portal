@@ -40,7 +40,7 @@ async function bootstrap() {
     }),
   );
 
-  // Event images are public: the URL stored on an event has to work in a plain
+  // Event images and avatars are public: a stored URL has to work in a plain
   // <img> with no token. Serving the same root the uploads writer resolves
   // keeps a saved URL from pointing at nothing.
   app.useStaticAssets(resolveBucketRoot(), {

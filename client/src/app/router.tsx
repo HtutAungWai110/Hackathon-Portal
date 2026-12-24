@@ -22,6 +22,8 @@ import { HACKATHON_PATH, YOUR_APPLICATION_PATH } from '../features/hackathon/pat
 import { HackathonDetailPage } from '../features/hackathon/HackathonDetailPage';
 import { YourApplicationPage } from '../features/hackathon/YourApplicationPage';
 import { HomePage } from '../features/home/HomePage';
+import { ProfilePage } from '../features/profile/ProfilePage';
+import { PROFILE_PATH } from '../features/profile/paths';
 
 export const router = createBrowserRouter([
   {
@@ -46,6 +48,14 @@ export const router = createBrowserRouter([
         element: (
           <RequireSession>
             <YourApplicationPage />
+          </RequireSession>
+        ),
+      },
+      {
+        path: PROFILE_PATH,
+        element: (
+          <RequireSession>
+            <ProfilePage />
           </RequireSession>
         ),
       },

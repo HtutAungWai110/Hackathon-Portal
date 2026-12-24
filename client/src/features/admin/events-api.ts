@@ -1,7 +1,7 @@
 import { apiFetch } from '../../lib/api-client';
 
 export type EventStatus = 'DRAFT' | 'PUBLISHED' | 'COMPLETED' | 'CANCELLED';
-export type ApplicationStatus = 'IN_PROGRESS' | 'INTERVIEW' | 'ACCEPTED' | 'REJECTED';
+export type ApplicationStatus = 'IN_PROGRESS' | 'ACCEPTED' | 'REJECTED';
 export type SponsorTier = 'MAIN' | 'CO_SPONSOR';
 
 /**
@@ -170,6 +170,7 @@ export type RegistrationsQuery = {
   page?: number;
   limit?: RegistrationPageSize;
   registrationId?: string;
+  status?: ApplicationStatus;
 };
 
 export const adminEventKeys = {
@@ -322,6 +323,9 @@ export function listEventRegistrations(
   }
   if (query.registrationId !== undefined && query.registrationId.length > 0) {
     params.set('registrationId', query.registrationId);
+  }
+  if (query.status !== undefined && query.status.length > 0) {
+    params.set('status', query.status);
   }
   const queryString = params.toString();
   return apiFetch<PaginatedApplications>(

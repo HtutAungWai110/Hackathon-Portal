@@ -4,10 +4,15 @@ import { APP_GUARD } from '@nestjs/core';
 import { ConfigService } from '@nestjs/config';
 import { Test } from '@nestjs/testing';
 import { AuthService } from '@thallesp/nestjs-better-auth';
+import { unlink } from 'node:fs/promises';
+import { join } from 'node:path';
 import request from 'supertest';
 import { AdminController } from '../../admin/admin.controller.js';
 import { PrismaService } from '../../prisma/prisma.service.js';
+import { avatarsDirectory } from '../../uploads/uploads.config.js';
+import { UploadsService } from '../../uploads/uploads.service.js';
 import { JwtAuthGuard } from './jwt-auth.guard.js';
+import { ProfileService } from './profile.service.js';
 import {
   ACCESS_TOKEN_COOKIE,
   REFRESH_TOKEN_COOKIE,
@@ -94,7 +99,14 @@ type AuthMock = {
 describe('SessionController (HTTP)', () => {
   let app: INestApplication;
   let auth: AuthMock;
-  let prisma: { user: { findUnique: ReturnType<typeof vi.fn> } };
+  let prisma: {
+    user: {
+      findUnique: ReturnType<typeof vi.fn>;
+      update: ReturnType<typeof vi.fn>;
+    };
+  };
+
+  const writtenAvatars: string[] = [];
 
   beforeEach(async () => {
     auth = {
@@ -109,7 +121,15 @@ describe('SessionController (HTTP)', () => {
         }),
       },
     };
-    prisma = { user: { findUnique: vi.fn().mockResolvedValue(userRecord()) } };
+    prisma = {
+      user: {
+        findUnique: vi.fn().mockResolvedValue(userRecord()),
+        update: vi.fn().mockImplementation(
+          ({ data }: { data: { name?: string; image?: string | null } }) =>
+            Promise.resolve({ ...userRecord(), ...data }),
+        ),
+      },
+    };
 
     const moduleRef = await Test.createTestingModule({
       // AdminController is here only so the guard's @Roles path is exercised
@@ -117,6 +137,8 @@ describe('SessionController (HTTP)', () => {
       controllers: [SessionController, AdminController],
       providers: [
         SessionService,
+        ProfileService,
+        UploadsService,
         { provide: ConfigService, useValue: config },
         { provide: PrismaService, useValue: prisma },
         { provide: AuthService, useValue: auth },
@@ -130,6 +152,12 @@ describe('SessionController (HTTP)', () => {
 
   afterEach(async () => {
     await app.close();
+    // Remove the files the multipart tests wrote so the bucket stays clean.
+    await Promise.all(
+      writtenAvatars.splice(0).map((path) =>
+        unlink(path).catch(() => undefined),
+      ),
+    );
   });
 
   async function exchange(): Promise<{ access: string; refresh: string }> {
@@ -294,6 +322,119 @@ describe('SessionController (HTTP)', () => {
 
       expect(response.status).toBe(401);
       expect(clearsCookie(response, REFRESH_TOKEN_COOKIE)).toBe(true);
+    });
+  });
+
+  describe('PATCH /session/profile', () => {
+    it('renames the signed in account and answers the session record', async () => {
+      const { access } = await exchange();
+      prisma.user.findUnique.mockResolvedValue(userRecord());
+
+      const response = await request(app.getHttpServer())
+        .patch('/session/profile')
+        .set('Authorization', `Bearer ${access}`)
+        .send({ name: '  Grace Hopper  ' });
+
+      expect(response.status).toBe(200);
+      expect(response.body.user).toMatchObject({
+        id: 'user_1',
+        name: 'Grace Hopper',
+      });
+      expect(prisma.user.update).toHaveBeenCalledWith({
+        where: { id: 'user_1' },
+        data: { name: 'Grace Hopper' },
+      });
+    });
+
+    it('rejects an anonymous request', async () => {
+      const response = await request(app.getHttpServer())
+        .patch('/session/profile')
+        .send({ name: 'Grace Hopper' });
+
+      expect(response.status).toBe(401);
+      expect(prisma.user.update).not.toHaveBeenCalled();
+    });
+
+    it('does not let the body choose another account', async () => {
+      const { access } = await exchange();
+
+      const response = await request(app.getHttpServer())
+        .patch('/session/profile')
+        .set('Authorization', `Bearer ${access}`)
+        .send({ id: 'user_2', name: 'Grace Hopper' });
+
+      // ValidationPipe is installed in main.ts, not in this bare test app, so
+      // the handler still only reads `name` and the id comes from the token.
+      expect(response.status).toBe(200);
+      expect(prisma.user.update).toHaveBeenCalledWith({
+        where: { id: 'user_1' },
+        data: { name: 'Grace Hopper' },
+      });
+    });
+  });
+
+  describe('POST /session/avatar', () => {
+    it('stores the avatar in bucket/avatar and answers the session record', async () => {
+      const { access } = await exchange();
+
+      const response = await request(app.getHttpServer())
+        .post('/session/avatar')
+        .set('Authorization', `Bearer ${access}`)
+        .attach('avatar', Buffer.from('fake-png'), {
+          filename: 'me.png',
+          contentType: 'image/png',
+        });
+
+      expect(response.status).toBe(201);
+      const image: unknown = response.body.user.image;
+      expect(typeof image).toBe('string');
+      expect(image).toMatch(/^\/bucket\/avatar\/.+\.png$/);
+      const filename = (image as string).split('/').pop();
+      if (filename !== undefined) {
+        writtenAvatars.push(join(avatarsDirectory(), filename));
+      }
+      expect(prisma.user.update).toHaveBeenCalledWith({
+        where: { id: 'user_1' },
+        data: { image },
+      });
+    });
+
+    it('rejects an anonymous upload before storing anything', async () => {
+      const response = await request(app.getHttpServer())
+        .post('/session/avatar')
+        .attach('avatar', Buffer.from('fake-png'), {
+          filename: 'me.png',
+          contentType: 'image/png',
+        });
+
+      expect(response.status).toBe(401);
+      expect(prisma.user.update).not.toHaveBeenCalled();
+    });
+
+    it('rejects a file that is not an image', async () => {
+      const { access } = await exchange();
+
+      const response = await request(app.getHttpServer())
+        .post('/session/avatar')
+        .set('Authorization', `Bearer ${access}`)
+        .attach('avatar', Buffer.from('<svg></svg>'), {
+          filename: 'me.svg',
+          contentType: 'image/svg+xml',
+        });
+
+      expect(response.status).toBe(400);
+      expect(prisma.user.update).not.toHaveBeenCalled();
+    });
+
+    it('rejects a request with no file', async () => {
+      const { access } = await exchange();
+
+      const response = await request(app.getHttpServer())
+        .post('/session/avatar')
+        .set('Authorization', `Bearer ${access}`);
+
+      expect(response.status).toBe(400);
+      expect(prisma.user.update).not.toHaveBeenCalled();
     });
   });
 

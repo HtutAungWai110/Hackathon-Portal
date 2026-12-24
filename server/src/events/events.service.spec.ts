@@ -92,6 +92,12 @@ type PrismaMock = {
     count: ReturnType<typeof vi.fn>;
     update: ReturnType<typeof vi.fn>;
     delete: ReturnType<typeof vi.fn>;
+    groupBy: ReturnType<typeof vi.fn>;
+  };
+  participant: {
+    create: ReturnType<typeof vi.fn>;
+    findMany: ReturnType<typeof vi.fn>;
+    findFirst: ReturnType<typeof vi.fn>;
   };
   user: {
     findMany: ReturnType<typeof vi.fn>;
@@ -139,6 +145,11 @@ describe('EventsService', () => {
         update: vi.fn(),
         delete: vi.fn(),
       },
+      participant: {
+        create: vi.fn(),
+        findMany: vi.fn(),
+        findFirst: vi.fn(),
+      },
       applications: {
         create: vi.fn(),
         findUnique: vi.fn(),
@@ -147,6 +158,7 @@ describe('EventsService', () => {
         count: vi.fn(),
         update: vi.fn(),
         delete: vi.fn(),
+        groupBy: vi.fn(),
       },
       user: {
         findMany: vi.fn().mockResolvedValue([]),
@@ -672,6 +684,79 @@ describe('EventsService', () => {
       await expect(
         service.decideRegistration('event_1', 'app_1', { action: 'accept' }),
       ).resolves.toEqual(expect.objectContaining({ id: 'app_1' }));
+    });
+  });
+
+  describe('getParticipantsWithPoints', () => {
+    it('includes each participant avatar with their points total', async () => {
+      prisma.hackathonEvent.findUnique.mockResolvedValue({ id: 'event_1' });
+      prisma.participant.findMany.mockResolvedValue([
+        {
+          id: 'p_1',
+          user: {
+            id: 'user_1',
+            name: 'Avery Jumps',
+            email: 'avery@example.com',
+            image: '/bucket/avatar/avery.png',
+            points: 2,
+          },
+        },
+      ]);
+      prisma.applications.groupBy.mockResolvedValue([
+        { applier: 'user_1', _count: { applier: 1 } },
+      ]);
+
+      await expect(
+        service.getParticipantsWithPoints('event_1'),
+      ).resolves.toEqual([
+        {
+          id: 'user_1',
+          name: 'Avery Jumps',
+          email: 'avery@example.com',
+          image: '/bucket/avatar/avery.png',
+          totalPoints: 3,
+        },
+      ]);
+    });
+  });
+
+  describe('getPublicParticipants', () => {
+    it('lists participants with their avatar, points, and no email', async () => {
+      prisma.hackathonEvent.findFirst.mockResolvedValue({ id: 'event_1' });
+      prisma.participant.findMany.mockResolvedValue([
+        {
+          id: 'p_1',
+          user: {
+            id: 'user_1',
+            name: 'Avery Jumps',
+            image: '/bucket/avatar/avery.png',
+            points: 2,
+          },
+        },
+      ]);
+      prisma.applications.groupBy.mockResolvedValue([
+        { applier: 'user_1', _count: { applier: 1 } },
+      ]);
+
+      await expect(
+        service.getPublicParticipants('event_1'),
+      ).resolves.toEqual([
+        {
+          id: 'user_1',
+          name: 'Avery Jumps',
+          image: '/bucket/avatar/avery.png',
+          points: 3,
+        },
+      ]);
+    });
+
+    it('answers 404 for an event a visitor may not see', async () => {
+      prisma.hackathonEvent.findFirst.mockResolvedValue(null);
+
+      await expect(
+        service.getPublicParticipants('missing'),
+      ).rejects.toBeInstanceOf(NotFoundException);
+      expect(prisma.participant.findMany).not.toHaveBeenCalled();
     });
   });
 

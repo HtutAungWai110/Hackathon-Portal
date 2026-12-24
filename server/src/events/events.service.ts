@@ -407,7 +407,14 @@ export class EventsService {
 
     const limit = query.limit ?? 10;
     const registrationId = query.registrationId?.trim() || null;
-    const total = await this.prisma.applications.count({ where: { eventId } });
+    const status = query.status;
+    const where: any = { eventId };
+
+    if (status) {
+      where.status = status;
+    }
+
+    const total = await this.prisma.applications.count({ where });
     // An event with no applications still has page one; there is nowhere else
     // to land, and the client should not have to special case zero.
     const totalPages = Math.max(1, Math.ceil(total / limit));
@@ -442,7 +449,7 @@ export class EventsService {
     }
 
     const items = await this.prisma.applications.findMany({
-      where: { eventId },
+      where,
       orderBy: APPLICATION_ORDER,
       skip: (page - 1) * limit,
       take: limit,
@@ -481,6 +488,14 @@ export class EventsService {
     });
     if (application === null) {
       throw new NotFoundException('No application with that id on this event.');
+    }
+
+    // Only allow a decision once: once the status is ACCEPTED or REJECTED,
+    // the application cannot be decided again.
+    if (application.status !== 'IN_PROGRESS') {
+      throw new BadRequestException(
+        'This application has already been accepted or rejected and cannot be changed.',
+      );
     }
 
     const accepted = decision.action === 'accept';
@@ -539,7 +554,98 @@ export class EventsService {
         `Could not queue decision mail to ${application.user.email}: ${describeError(error)}`,
       );
     }
+
+    // If accepted, add the user to the participants table for this event
+    if (accepted) {
+      await this.prisma.participant.create({
+        data: {
+          eventId: eventId,
+          userId: application.applier,
+        },
+      });
+    }
+
     return updated;
+  }
+
+  /**
+   * Get all participants for an event with their points total.
+   * Points are awarded per accepted application (1 point each).
+   */
+  async getParticipantsWithPoints(eventId: string) {
+    await this.requireEvent(eventId);
+
+    const participants = await this.prisma.participant.findMany({
+      where: { eventId },
+      include: {
+        user: {
+          select: {
+            id: true,
+            name: true,
+            email: true,
+            image: true,
+            points: true,
+          },
+        },
+      },
+    });
+
+    const pointsMap = await this.pointsByUser(eventId);
+
+    // Add application points to each participant's existing points
+    return participants.map((p) => ({
+      id: p.user.id,
+      name: p.user.name,
+      email: p.user.email,
+      image: p.user.image,
+      totalPoints: (p.user.points ?? 0) + (pointsMap.get(p.user.id) ?? 0),
+    }));
+  }
+
+  /**
+   * The public event page's participant list. Only published or finished
+   * events expose it, the same rule as `findOne`, and no email leaves with it.
+   */
+  async getPublicParticipants(eventId: string) {
+    const event = await this.prisma.hackathonEvent.findFirst({
+      where: { id: eventId, status: { in: [...PUBLIC_STATUSES] } },
+      select: { id: true },
+    });
+    if (event === null) {
+      throw new NotFoundException('No event with that id.');
+    }
+
+    const participants = await this.prisma.participant.findMany({
+      where: { eventId },
+      orderBy: { createdAt: 'asc' },
+      include: {
+        user: {
+          select: { id: true, name: true, image: true, points: true },
+        },
+      },
+    });
+
+    const pointsMap = await this.pointsByUser(eventId);
+
+    return participants.map((p) => ({
+      id: p.user.id,
+      name: p.user.name,
+      image: p.user.image,
+      points: (p.user.points ?? 0) + (pointsMap.get(p.user.id) ?? 0),
+    }));
+  }
+
+  /** Accepted applications per user on an event, as the event's point total. */
+  private async pointsByUser(eventId: string): Promise<Map<string, number>> {
+    const applicationPoints = await this.prisma.applications.groupBy({
+      by: ['applier'],
+      where: { eventId, status: 'ACCEPTED' },
+      _count: { applier: true },
+    });
+
+    return new Map(
+      applicationPoints.map((row) => [row.applier, row._count.applier]),
+    );
   }
 
   async create(input: CreateEventDto, createdById: string): Promise<AdminEvent> {

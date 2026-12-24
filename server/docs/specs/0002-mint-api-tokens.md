@@ -35,6 +35,8 @@ The engineer asked for exactly this shape: Nest waits for the Better Auth respon
 - **AC-8**: The guard loads the user row on every request, so a ban returns `403` and a role change is visible on the next request rather than at token expiry.
 - **AC-9**: Startup fails naming `JWT_ACCESS_SECRET` or `JWT_REFRESH_SECRET` when it is absent or shorter than 32 characters.
 - **AC-10**: The SPA retries a request once after a successful refresh. Concurrent 401s share one refresh call, and the token routes never trigger a refresh of themselves.
+- **AC-11**: `PATCH /session/profile` with `Authorization: Bearer <accessToken>` trims and saves the caller's display name (2–100 characters), answers the same session shape, and ignores any user id in the body. It returns `401` anonymously and `400` for an invalid name.
+- **AC-12**: `POST /session/avatar` with `Authorization: Bearer <accessToken>` accepts one multipart image in the `avatar` field, writes it under `bucket/avatar/`, records its `/bucket/avatar/...` URL on the caller's `image`, and answers the session shape. It returns `401` anonymously and `400` for a missing or unsupported file.
 
 ## Options considered
 
@@ -99,6 +101,8 @@ Two secrets, `JWT_ACCESS_SECRET` and `JWT_REFRESH_SECRET`, so either can be rota
 | `/session/refresh` | POST | `refresh_token` cookie | user, both cookies rotated | `401` missing or invalid, clears cookies |
 | `/session/logout` | POST | Better Auth cookie, optional | `{ ok: true }`, both cookies cleared | none, always `200` |
 | `/session` | GET | `Authorization: Bearer` | user, `session.expiresAt` | `401`, `403` banned |
+| `/session/profile` | PATCH | `Authorization: Bearer` | updated user, `session.expiresAt` | `400` invalid name, `401`, `403` banned |
+| `/session/avatar` | POST | `Authorization: Bearer` | updated user with `/bucket/avatar/...` image, `session.expiresAt` | `400` missing or unsupported image, `401`, `403` banned |
 
 **Request pipeline**:
 - `AppModule` registers two global guards in order: `ArcjetProtectionGuard`, then `JwtAuthGuard`. Arcjet still runs first, so a blocked request never reaches token verification.
@@ -106,13 +110,14 @@ Two secrets, `JWT_ACCESS_SECRET` and `JWT_REFRESH_SECRET`, so either can be rota
 - A malformed or expired token is anonymous on a public or optional route, which lets the SPA probe `/session` while signed out without a `401` storm.
 - `JwtAuthGuard` loads `user` after signature verification. A missing row is `401`, a ban is `403`, and the role check uses the row, not the claim.
 - `AuthModule.forRootAsync` sets `disableGlobalAuthGuard: true`; Nest mints tokens in `SessionModule`, which imports `AuthModule` to reach `AuthService`.
-- `bodyParser: false` is unchanged. None of the token routes has a body; the exchange reads cookies and headers.
+- `bodyParser: false` is unchanged: Better Auth installs the JSON parser for all routes. The token routes read cookies and headers; `PATCH /session/profile` reads a JSON body through the same parser and `UpdateProfileDto`. `POST /session/avatar` uses multer through `FileInterceptor`, which parses its own multipart body and writes to `bucket/avatar/`.
+- `useStaticAssets` serves the whole bucket under `/bucket/`, so `/bucket/avatar/...` is public like event images and works in a plain `<img>` without a token.
 
 **Client flow**:
 - `lib/api-config.ts` holds the base URL for both clients.
 - `lib/api-client.ts` reads `access_token` from `document.cookie`, drops it when `exp` is within five seconds, attaches `Authorization`, refreshes once on `401`, and normalizes every failure into `ApiError`. A module level promise dedupes concurrent refreshes.
 - `lib/session-api.ts` answers "who is signed in": access cookie then `GET /session`, else `POST /session/exchange`, else refresh and retry, else anonymous.
-- `features/auth/session.ts` keeps TanStack Query as the authority. Sign in calls `authClient.signIn.email`, then `exchangeSession()` inside the mutation so a failed exchange rejects `mutateAsync`. Sign out calls `POST /session/logout` and clears the cache and the store.
+- `features/auth/session.ts` keeps TanStack Query as the authority. Sign in calls `authClient.signIn.email`, then `exchangeSession()` inside the mutation so a failed exchange rejects `mutateAsync`. Sign out calls `POST /session/logout` and clears the cache and the store. Updating the profile calls `PATCH /session/profile`. Picking an avatar opens a square crop dialog first; confirming renders the chosen crop to a 512px PNG client side and only then calls `POST /session/avatar`. Both writes put the returned session in the cache and store, so the nav and profile screen update together.
 - Token routes are called with `auth: 'none'` so a refresh failure cannot start a refresh loop.
 
 **Key invariants**:

@@ -2,6 +2,7 @@ import { Link, NavLink, useNavigate } from 'react-router';
 import { authErrorMessage } from '../lib/auth-error';
 import { useSession, useSignOut } from '../features/auth/session';
 import { NotificationsBell } from '../features/notifications/NotificationsBell';
+import { PROFILE_PATH } from '../features/profile/paths';
 import './AppNav.css';
 
 function linkClass({ isActive }: { isActive: boolean }): string {
@@ -53,7 +54,16 @@ export function AppNav() {
         <div className="app-nav__account">
           {user !== null ? (
             <>
-              <span className="app-nav__user">{user.name}</span>
+              <NavLink
+                className={({ isActive }) =>
+                  isActive
+                    ? 'app-nav__user app-nav__user--active'
+                    : 'app-nav__user'
+                }
+                to={PROFILE_PATH}
+              >
+                {user.name}
+              </NavLink>
               <NotificationsBell />
               <button
                 className="button button--quiet button--inverse"

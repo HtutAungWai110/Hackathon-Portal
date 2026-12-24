@@ -1,3 +1,4 @@
+import { UserAvatar } from '../../components/UserAvatar';
 import { formatMoment } from '../../lib/event-display';
 import type {
   AdminRegistration,
@@ -15,15 +16,9 @@ type RegistrationCardProps = {
 
 const STATUS_LABELS: Record<ApplicationStatus, string> = {
   IN_PROGRESS: 'In review',
-  INTERVIEW: 'Interview',
   ACCEPTED: 'Accepted',
   REJECTED: 'Not selected',
 };
-
-function initials(name: string): string {
-  const parts = name.trim().split(/\s+/).slice(0, 2);
-  return parts.map((part) => part.slice(0, 1).toUpperCase()).join('');
-}
 
 /**
  * One application wrapper. The message is the reason the row exists, so it
@@ -49,9 +44,11 @@ export function RegistrationCard({
         focused ? 'registration-card registration-card--focused' : 'registration-card'
       }
     >
-      <span className="registration-card__avatar" aria-hidden="true">
-        {initials(name) || '?'}
-      </span>
+      <UserAvatar
+        name={name}
+        image={registration.user.image}
+        className="registration-card__avatar"
+      />
       <span className="registration-card__body">
         <span className="registration-card__name">{name}</span>
         <a
@@ -101,7 +98,7 @@ export function RegistrationCard({
 
       {(onAccept !== undefined || onReject !== undefined) ? (
         <div className="registration-card__actions">
-          {onAccept !== undefined && registration.status !== 'ACCEPTED' ? (
+          {onAccept !== undefined && registration.status === 'IN_PROGRESS' ? (
             <button
               className="button button--primary"
               type="button"
@@ -111,7 +108,7 @@ export function RegistrationCard({
               Accept
             </button>
           ) : null}
-          {onReject !== undefined && registration.status !== 'REJECTED' ? (
+          {onReject !== undefined && registration.status === 'IN_PROGRESS' ? (
             <button
               className="button button--quiet"
               type="button"

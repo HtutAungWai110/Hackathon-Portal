@@ -90,6 +90,50 @@ export async function fetchSession(): Promise<AuthSession | null> {
   return null;
 }
 
+export type UpdateProfileInput = {
+  name: string;
+};
+
+/**
+ * Changes the signed in account's display name. The API answers with the
+ * whole session record so the cache can be replaced without a refetch.
+ */
+export async function updateProfile(
+  input: UpdateProfileInput,
+): Promise<AuthSession> {
+  return apiFetch<AuthSession>('/session/profile', {
+    method: 'PATCH',
+    body: JSON.stringify(input),
+  });
+}
+
+/**
+ * Mirrors the server's avatar upload contract so the picker can reject an
+ * obviously wrong file before sending it. The server re-checks both.
+ */
+export const MAX_AVATAR_BYTES = 5 * 1024 * 1024;
+export const AVATAR_TYPES = [
+  'image/jpeg',
+  'image/png',
+  'image/webp',
+  'image/avif',
+  'image/gif',
+] as const;
+export const AVATAR_ACCEPT = AVATAR_TYPES.join(',');
+
+/**
+ * Uploads one avatar under `bucket/avatar` and answers the updated session
+ * record. `apiFetch` leaves `FormData` alone so the browser sets the boundary.
+ */
+export async function uploadAvatar(file: File): Promise<AuthSession> {
+  const body = new FormData();
+  body.append('avatar', file);
+  return apiFetch<AuthSession>('/session/avatar', {
+    method: 'POST',
+    body,
+  });
+}
+
 /** Mints a token pair after Better Auth has just confirmed a sign in. */
 export async function exchangeSession(): Promise<AuthSession> {
   return apiFetch<AuthSession>('/session/exchange', {

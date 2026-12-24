@@ -30,6 +30,17 @@ model Applications {
   @@index([applier])
 }
 
+model Participant {
+  id        String   @id @default(cuid())
+  eventId   String
+  userId    String
+  createdAt DateTime @default(now())
+  event     HackathonEvent @relation(fields: [eventId], references: [id], onDelete: Cascade)
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([eventId, userId])
+}
+
 model User {
   id                  String         @id
   name                String
@@ -46,7 +57,11 @@ model User {
   accounts            Account[]
   applications        Applications[]
   createdEvents       HackathonEvent[]
+  participants        Participant[]
   notifications       Notification[]
+  points              Int          @default(0)
+  createdTeams        Team[]       @relation("TeamCreator")
+  teamMemberships     TeamMember[]
 }
 
 model Session {
@@ -97,6 +112,7 @@ model Verification {
 
 enum ApplicationStatus {
   IN_PROGRESS
+  INTERVIEW
   ACCEPTED
   REJECTED
 }
@@ -160,9 +176,65 @@ model HackathonEvent {
   createdBy            User?         @relation(fields: [createdById], references: [id], onDelete: SetNull)
   sponsors             Sponsor[]
   applications         Applications[]
+  participants         Participant[]
+  teams                Team[]
+  teamMembers          TeamMember[]
 
   @@index([status, startsAt])
   @@index([createdById])
+}
+
+enum TeamRole {
+  LEADER
+  MEMBER
+}
+
+enum TeamMemberStatus {
+  PENDING
+  APPROVED
+}
+
+/// A team recruiting members for one event. The creator is the leader and is
+/// also stored as an approved TeamMember row, so membership questions always
+/// read one table.
+model Team {
+  id                String       @id @default(cuid())
+  eventId           String
+  createdById       String
+  name              String
+  title             String
+  additionalMessage String
+  createdAt         DateTime     @default(now())
+  updatedAt         DateTime     @updatedAt
+  event             HackathonEvent @relation(fields: [eventId], references: [id], onDelete: Cascade)
+  createdBy         User         @relation("TeamCreator", fields: [createdById], references: [id], onDelete: Cascade)
+  members           TeamMember[]
+
+  @@unique([eventId, name])
+  @@index([eventId, createdAt])
+  @@index([createdById])
+}
+
+/// One participant's place in or request to join a team. `(eventId, userId)`
+/// is unique: a participant can hold at most one team membership or pending
+/// request per event.
+model TeamMember {
+  id        String           @id @default(cuid())
+  eventId   String
+  teamId    String
+  userId    String
+  role      TeamRole         @default(MEMBER)
+  status    TeamMemberStatus @default(PENDING)
+  createdAt DateTime         @default(now())
+  updatedAt DateTime         @updatedAt
+  event     HackathonEvent   @relation(fields: [eventId], references: [id], onDelete: Cascade)
+  team      Team             @relation(fields: [teamId], references: [id], onDelete: Cascade)
+  user      User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([eventId, userId])
+  @@unique([teamId, userId])
+  @@index([teamId, status, createdAt])
+  @@index([userId])
 }
 
 /// A company that can sponsor events. One row, reused across every event it

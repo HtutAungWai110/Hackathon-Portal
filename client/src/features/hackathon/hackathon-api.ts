@@ -39,11 +39,21 @@ export type PublicHackathon = {
   sponsors: HackathonSponsor[];
 };
 
+/** One accepted participant of a public event, with their points total. */
+export type HackathonParticipant = {
+  id: string;
+  name: string;
+  image: string | null;
+  points: number;
+};
+
 export const hackathonKeys = {
   all: ['hackathon'] as const,
   list: ['hackathon', 'list'] as const,
   detail: (id: string, admin: boolean) =>
     ['hackathon', id, admin ? 'admin' : 'public'] as const,
+  participants: (id: string) =>
+    ['hackathon', id, 'participants'] as const,
 };
 
 /**
@@ -56,4 +66,13 @@ export function listHackathons(): Promise<PublicHackathon[]> {
 
 export function getHackathon(id: string): Promise<PublicHackathon> {
   return apiFetch<PublicHackathon>(`/events/${encodeURIComponent(id)}`);
+}
+
+/** The accepted participants of a public event, soonest first. */
+export function listHackathonParticipants(
+  id: string,
+): Promise<HackathonParticipant[]> {
+  return apiFetch<HackathonParticipant[]>(
+    `/events/${encodeURIComponent(id)}/participants`,
+  );
 }

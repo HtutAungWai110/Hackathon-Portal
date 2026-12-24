@@ -3,7 +3,7 @@ import { Link } from 'react-router';
 import { PasswordField } from '../../components/PasswordField';
 import { TextField } from '../../components/TextField';
 import { authErrorMessage } from '../../lib/auth-error';
-import { emailRules } from '../../lib/validation';
+import { emailRules, nameRules } from '../../lib/validation';
 import { useAuthStore } from './auth-store';
 import { AuthLayout } from './AuthLayout';
 import { useGoogleSignIn, useResendVerification, useSignUp } from './session';
@@ -125,13 +125,7 @@ export function SignupPage() {
           autoComplete="name"
           required
           error={errors.name?.message}
-          {...register('name', {
-            required: 'Enter your name.',
-            minLength: {
-              value: 2,
-              message: 'Use at least 2 characters.',
-            },
-          })}
+          {...register('name', nameRules)}
         />
         <TextField
           label="Email"

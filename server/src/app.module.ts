@@ -16,6 +16,7 @@ import { EventsModule } from './events/events.module.js';
 import { ObserveModule } from './observe.js';
 import { NotificationsModule } from './notifications/notifications.module.js';
 import { PrismaModule } from './prisma/prisma.module.js';
+import { TeamsModule } from './teams/teams.module.js';
 import { UploadsModule } from './uploads/uploads.module.js';
 
 @Module({
@@ -82,6 +83,7 @@ import { UploadsModule } from './uploads/uploads.module.js';
     AuthModule,
     SessionModule,
     EventsModule,
+    TeamsModule,
     NotificationsModule,
     UploadsModule,
     AdminModule,

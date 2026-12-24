@@ -15,6 +15,7 @@ import {
 import {
   REGISTRATION_PAGE_SIZES,
   type AdminRegistration,
+  type ApplicationStatus,
   type RegistrationPageSize,
   type RegistrationsQuery,
   decideRegistration,
@@ -53,7 +54,18 @@ export function RegistrationsPage() {
   const queryClient = useQueryClient();
   const query: RegistrationsQuery = registrationId
     ? { registrationId }
-    : { page, limit };
+    : {
+        page,
+        limit,
+        status:
+          search.get('status') &&
+          (search.get('status') === 'IN_PROGRESS' ||
+            search.get('status') === 'INTERVIEW' ||
+            search.get('status') === 'ACCEPTED' ||
+            search.get('status') === 'REJECTED')
+            ? (search.get('status') as ApplicationStatus)
+            : undefined,
+      };
   const applications = useEventRegistrations(id, id.length > 0, query);
   const rows = applications.data?.items ?? [];
   const data = event.data;
@@ -286,8 +298,32 @@ export function RegistrationsPage() {
               </p>
             ) : null}
 
-            {applications.isSuccess && total > 0 ? (
+            {applications.isSuccess ? (
               <div className="admin-registrations__controls">
+                <div className="field">
+                  <label className="field__label" htmlFor="registrations-status">
+                    Status
+                  </label>
+                  <select
+                    id="registrations-status"
+                    className="field__input"
+                    onChange={(event) => {
+                      const selected = (event.target as HTMLSelectElement).value;
+                      const newSearch = new URLSearchParams(search);
+                      if (selected === 'all' || selected === '') {
+                        newSearch.delete('status');
+                      } else {
+                        newSearch.set('status', selected);
+                      }
+                      setSearch(newSearch, { replace: true });
+                    }}
+                  >
+                    <option value="all">All</option>
+                    <option value="IN_PROGRESS">In Progress</option>
+                    <option value="ACCEPTED">Accepted</option>
+                    <option value="REJECTED">Rejected</option>
+                  </select>
+                </div>
                 <div className="field">
                   <label className="field__label" htmlFor="registrations-limit">
                     Applications per page

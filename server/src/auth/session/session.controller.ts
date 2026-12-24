@@ -1,20 +1,31 @@
 import {
+  BadRequestException,
+  Body,
   Controller,
   ForbiddenException,
   Get,
   HttpCode,
+  Patch,
   Post,
   Req,
   Res,
   UnauthorizedException,
+  UploadedFile,
+  UseInterceptors,
 } from '@nestjs/common';
+import { FileInterceptor } from '@nestjs/platform-express';
 import { AuthService, AllowAnonymous } from '@thallesp/nestjs-better-auth';
 import { fromNodeHeaders } from 'better-auth/node';
 import type { Request, Response } from 'express';
 import { PrismaService } from '../../prisma/prisma.service.js';
+import { avatarMulterOptions } from '../../uploads/uploads.multer.js';
+import { UploadsService } from '../../uploads/uploads.service.js';
 import { readCookie } from './cookies.js';
+import { CurrentUser } from './current-user.decorator.js';
+import { UpdateProfileDto } from './dto/update-profile.dto.js';
 import { isBanned, toPublicUser } from './public-user.js';
 import type { PublicUser } from './public-user.js';
+import { ProfileService } from './profile.service.js';
 import type { AuthenticatedRequest } from './request.types.js';
 import { REFRESH_TOKEN_COOKIE } from './session.constants.js';
 import { toSessionResponse } from './session-response.js';
@@ -39,6 +50,8 @@ export class SessionController {
     private readonly sessions: SessionService,
     private readonly auth: AuthService,
     private readonly prisma: PrismaService,
+    private readonly profile: ProfileService,
+    private readonly uploads: UploadsService,
   ) {}
 
   /**
@@ -169,6 +182,48 @@ export class SessionController {
     }
 
     return toSessionResponse(request.user, expiresAt);
+  }
+
+  /**
+   * Changes the signed in account's display name. The id comes from the JWT
+   * guard, so this route can only ever edit the caller's own record.
+   */
+  @Patch('profile')
+  async updateProfile(
+    @CurrentUser() user: PublicUser,
+    @Body() input: UpdateProfileDto,
+    @Req() request: AuthenticatedRequest,
+  ): Promise<SessionResponse> {
+    if (request.session === null || request.session === undefined) {
+      throw new UnauthorizedException(SIGN_IN_MESSAGE);
+    }
+    const updated = await this.profile.updateName(user.id, input.name);
+    return toSessionResponse(updated, request.session.session.expiresAt);
+  }
+
+  /**
+   * Saves the caller's avatar under `<bucket>/avatar` and records its public
+   * URL on the user row. Like the name route, the account always comes from
+   * the JWT guard, never from the multipart body.
+   */
+  @Post('avatar')
+  @UseInterceptors(FileInterceptor('avatar', avatarMulterOptions()))
+  async uploadAvatar(
+    @CurrentUser() user: PublicUser,
+    @UploadedFile() file: Express.Multer.File | undefined,
+    @Req() request: AuthenticatedRequest,
+  ): Promise<SessionResponse> {
+    if (file === undefined) {
+      throw new BadRequestException('Attach an image.');
+    }
+    if (request.session === null || request.session === undefined) {
+      throw new UnauthorizedException(SIGN_IN_MESSAGE);
+    }
+    const updated = await this.profile.updateAvatar(
+      user.id,
+      this.uploads.avatarPublicUrl(file.filename),
+    );
+    return toSessionResponse(updated, request.session.session.expiresAt);
   }
 
   private async requireUser(id: string): Promise<PublicUser> {

@@ -89,12 +89,15 @@ events without an account.
    - [x] Participant registration: an `Applications` row per account and event with a required
      introduction, Register on the public page, a per-event admin applications drawer fetched
      on open, and a full registrations page linked from the event page (spec 0005)
+   - [x] Teams: accepted participants create one team per event as leader, others request to join
+     with leader accept/reject, leader-only PATCH editing, public team board on `/hackathon`
+     (spec 0007)
 - [ ] Verify it: `/check verify hackathon events & sponsors`
 - [ ] Test it: `/test hackathon events & sponsors`
 
 Spec 0003 in `docs/specs/0003-hackathon-events-and-sponsors.md` · registrations (amends 0003) in
-`docs/specs/0005-event-registrations.md` · code in `src/events/`,
-`src/admin/admin-events.controller.ts`, `prisma/schema.prisma`
+`docs/specs/0005-event-registrations.md` · teams in `docs/specs/0007-teams.md` · code in
+`src/events/`, `src/teams/`, `src/admin/admin-events.controller.ts`, `prisma/schema.prisma`
 
 ## Deferred
 

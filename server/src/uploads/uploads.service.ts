@@ -2,6 +2,8 @@ import { Injectable } from '@nestjs/common';
 import type { OnModuleInit } from '@nestjs/common';
 import { mkdir } from 'node:fs/promises';
 import {
+  avatarsDirectory,
+  avatarUrl,
   eventImagesDirectory,
   eventImageUrl,
 } from './uploads.config.js';
@@ -18,13 +20,26 @@ export class UploadsService implements OnModuleInit {
     return eventImagesDirectory();
   }
 
-  /** The folder ships empty in git, so make sure it exists before the first write. */
+  /** `<bucket>/avatar`, absolute. */
+  get avatarsDir(): string {
+    return avatarsDirectory();
+  }
+
+  /** The folders ship empty in git, so make sure they exist before the first write. */
   async onModuleInit(): Promise<void> {
-    await mkdir(this.eventImagesDir, { recursive: true });
+    await Promise.all([
+      mkdir(this.eventImagesDir, { recursive: true }),
+      mkdir(this.avatarsDir, { recursive: true }),
+    ]);
   }
 
   /** The value an event stores in `imageUrls` for a file this service wrote. */
   publicUrl(filename: string): string {
     return eventImageUrl(filename);
+  }
+
+  /** The value a user stores in `image` for an avatar this service wrote. */
+  avatarPublicUrl(filename: string): string {
+    return avatarUrl(filename);
   }
 }
