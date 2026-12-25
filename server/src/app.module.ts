@@ -10,6 +10,7 @@ import { AdminModule } from './admin/admin.module.js';
 import { AuthModule } from './auth/auth.module.js';
 import { JwtAuthGuard } from './auth/session/jwt-auth.guard.js';
 import { SessionModule } from './auth/session/session.module.js';
+import { ChatModule } from './chat/chat.module.js';
 import { validateEnv } from './config/env.validation.js';
 import { readRedisConnection } from './config/redis.config.js';
 import { EventsModule } from './events/events.module.js';
@@ -84,6 +85,7 @@ import { UploadsModule } from './uploads/uploads.module.js';
     SessionModule,
     EventsModule,
     TeamsModule,
+    ChatModule,
     NotificationsModule,
     UploadsModule,
     AdminModule,

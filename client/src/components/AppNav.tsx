@@ -1,6 +1,7 @@
 import { Link, NavLink, useNavigate } from 'react-router';
 import { authErrorMessage } from '../lib/auth-error';
 import { useSession, useSignOut } from '../features/auth/session';
+import { ChatBell } from '../features/chat/ChatBell';
 import { NotificationsBell } from '../features/notifications/NotificationsBell';
 import { PROFILE_PATH } from '../features/profile/paths';
 import './AppNav.css';
@@ -64,6 +65,7 @@ export function AppNav() {
               >
                 {user.name}
               </NavLink>
+              <ChatBell userId={user.id} />
               <NotificationsBell />
               <button
                 className="button button--quiet button--inverse"

@@ -8,10 +8,17 @@ type TeamCardProps = {
   isLeader: boolean;
   /** Leader of a published event; completed events are read-only. */
   canEdit: boolean;
+  /** Own team's single chat exists; approved members can open it any time. */
+  canOpenChat: boolean;
+  /** Published event's leader has not opened the team's chat channel yet. */
+  canCreateChat: boolean;
+  creatingChat: boolean;
   canJoin: boolean;
   joining: boolean;
   onJoin: (teamId: string) => void;
   onEdit: () => void;
+  onOpenChat: () => void;
+  onCreateChat: () => void;
 };
 
 /** One recruiting team as the event page lists it. */
@@ -20,10 +27,15 @@ export function TeamCard({
   isOwnTeam,
   isLeader,
   canEdit,
+  canOpenChat,
+  canCreateChat,
+  creatingChat,
   canJoin,
   joining,
   onJoin,
   onEdit,
+  onOpenChat,
+  onCreateChat,
 }: TeamCardProps) {
   return (
     <article
@@ -53,6 +65,25 @@ export function TeamCard({
               onClick={onEdit}
             >
               Edit team
+            </button>
+          ) : null}
+          {canOpenChat ? (
+            <button
+              className="button button--ghost team-card__action"
+              type="button"
+              onClick={onOpenChat}
+            >
+              Open team chat
+            </button>
+          ) : null}
+          {canCreateChat ? (
+            <button
+              className="button button--primary team-card__action"
+              type="button"
+              disabled={creatingChat}
+              onClick={onCreateChat}
+            >
+              {creatingChat ? 'Creating chat…' : 'Create team chat'}
             </button>
           ) : null}
           {canJoin ? (

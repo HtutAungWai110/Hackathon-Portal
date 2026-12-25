@@ -44,9 +44,10 @@ belong in the owning feature's CSS or in `client/src/index.css`.
 │   │   │   ├── home/         the landing page and the calendar
 │   │   │   ├── hackathon/    public event list, detail page, application form, teams board, Your application page
 │   │   │   ├── admin/        dashboard, event forms, ledger, registrations and decisions
-│   │   │   ├── messages/     global message queue
+│   │   │   ├── chat/         end-to-end encrypted team chat, chat inbox, popup windows, device keys
+│   │   │   ├── messages/     global message queue and chat-message toaster
 │   │   │   └── notifications/ bell panel, arrival toaster, inbox API, socket
-│   │   ├── lib/              api client, session api, query client, helpers
+│   │   ├── lib/              api client, session api, query client, shared realtime socket, helpers
 │   │   ├── index.css         design tokens, base layer, shared classes
 │   │   └── main.tsx          providers, router, message stack
 │   └── .env.example
@@ -59,6 +60,7 @@ belong in the owning feature's CSS or in `client/src/index.css`.
     │   │   └── session/      JWT service, guard, cookies, `/session/*`
     │   ├── events/           catalogue service, public controller, DTOs
     │   ├── teams/            event teams, membership requests, leader editing and decisions
+    │   ├── chat/             encrypted team channel, device keys, key epochs, ciphertext messages
     │   ├── admin/            admin only controllers over the same service
     │   ├── notifications/    notice inbox, socket gateway, producer and broadcast worker
     │   ├── mail/             queue, worker, templates, transports
@@ -83,16 +85,17 @@ only genuinely shared pieces move up to `components/` or `lib/`.
 
 | Folder | Owns |
 | --- | --- |
-| `app/` | The route table, and the shell that owns the live notification socket and the toaster |
+| `app/` | The route table, and the shell that owns the shared realtime socket, the toaster, and floating chat windows |
 | `components/` | `AppNav`, `TextField`, `TextAreaField`, `PasswordField`, `Combobox`, `ConfirmDialog`, `StatusScreen`, `UserAvatar`, `LightRays` |
 | `features/auth/` | Login and signup screens, `RequireSession` / `RequireAdmin` / `RedirectIfAuthenticated`, the session query, the Zustand identity mirror |
 | `features/home/` | The landing page: what the portal is, how it works, and the event calendar |
 | `features/profile/` | The signed in account screen: identity card, avatar crop-and-upload dialog, and display-name form |
 | `features/hackathon/` | Public calendar and cards, the event page, the image lightbox, description rendering, the Register action with its application form, the team board with create/edit, join requests and leader decisions, and the `Your application` page that shows the organiser's decision |
 | `features/admin/` | Dashboard, create and edit forms, sponsor picker, image and background fields, the event ledger, the applications drawer, the registrations page with status filtering and applicant avatars, and the themed accept/reject confirm dialog |
-| `features/messages/` | The global message store and the animated stack |
-| `features/notifications/` | The unread inbox API, the bell panel (rendered in a portal so the page cannot clip or paint over it), the arrival toaster, the read marks, and the realtime websocket client |
-| `lib/` | `apiFetch` (Bearer token plus one refresh on `401`), session API, Better Auth client, query client, error mapping, description parser, date formatting, validation rules |
+| `features/chat/` | Browser device keys and Web Crypto helpers, IndexedDB key storage, the nav chat inbox (separate from notifications), draggable and resizable floating chat windows, localStorage transcript/read cache, member presence roster and green online dots, cursor paginated and infinite-scroll encrypted transcript, composer, and leader/member chat actions |
+| `features/messages/` | The global message store (action receipts plus incoming chat message toasts), its 0.5-second FIFO queue, and the animated stack |
+| `features/notifications/` | The unread inbox API, the bell panel (rendered in a portal so the page cannot clip or paint over it), the queued arrival toaster, the read marks, and the realtime notification socket hooks |
+| `lib/` | `apiFetch` (Bearer token plus one refresh on `401`), session API, Better Auth client, query client, error mapping, description parser, date formatting, validation rules, shared realtime socket, delayed toast queue, and bundled alert sounds |
 
 Data fetching rules that matter when adding a screen:
 
@@ -110,7 +113,7 @@ Routes:
 | Path | Access | Screen |
 | --- | --- | --- |
 | `/` | signed in | Home: product explanation and calendar |
-| `/hackathon?id=<eventId>` | public | Event page, with the accepted participants list (avatars and points), Register (an application form) for signed in participants, and the teams board (create, edit, request to join, leader decisions) |
+| `/hackathon?id=<eventId>` | public | Event page, with the accepted participants list (avatars and points), Register (an application form) for signed in participants, and the teams board (create, edit, request to join, leader decisions, encrypted team chat) |
 | `/hackathon/your-application?id=<eventId>` | signed in | The caller's application: status, message, and the rejection reason when there is one |
 | `/profile` | signed in | Account profile: current details, avatar crop-and-upload, and display-name editing (the nav account name links here) |
 | `/admin/dashboard` | admin | Event ledger |
@@ -130,10 +133,11 @@ and `PrismaService` owns persistence.
 | `auth/session/` | Mints the 15 minute access and 7 day refresh JWTs, sets cookies, guards routes, serves `/session/*` |
 | `events/` | Public event reads, registration status, applications, sponsor and event writes |
 | `teams/` | Team listing, creation, leader editing, join requests (notifying the leader with the requester `userId`) and leader accept/reject decisions |
+| `chat/` | One encrypted channel per team, browser device public keys, per-device wrapped group-key epochs, ciphertext messages, chat-only notices/inbox, and realtime broadcasts |
 | `admin/` | `@Roles(['admin'])` controllers for events, sponsors, companies, applications, ping |
 | `uploads/` | Multipart image upload under multer, writes event images to `bucket/event_images/` and avatars to `bucket/avatar/` |
 | `mail/` | BullMQ queue producer, worker, templates, SMTP and log transports |
-| `notifications/` | Notice inbox: REST list, socket gateway, producer (`NotificationsService.notify`) and the worker that stores rows and broadcasts |
+| `notifications/` | Notice inbox: REST list, socket gateway, in-memory presence map (`PresenceService`), producer (`NotificationsService.notify`) and the worker that stores rows and broadcasts |
 | `prisma/` | The single `PrismaService` |
 | `config/` | Environment validation and the Redis connection |
 
@@ -162,6 +166,15 @@ There is no global route prefix.
 | `PATCH` | `/events/:eventId/teams/:teamId` | team leader | Partial edit of `name`, `title`, `additionalMessage` |
 | `POST` | `/events/:eventId/teams/:teamId/join` | signed in accepted participant | Request to join; `409` if already in/requested a team |
 | `PATCH` | `/events/:eventId/teams/:teamId/requests/:requestId` | team leader | Decide a join request with `{ action: 'accept' \| 'reject' }` |
+| `POST` | `/chat/devices` | signed in | Register or refresh this browser's public chat device key `{ id, publicKey }`; `409` for another account or a changed key |
+| `GET` | `/chat/channels` | signed in | Approved team chats for the caller with each channel's latest message metadata and `canWrite` |
+| `GET` | `/chat/notices` | signed in | Unread chat-only notices (channel opened, added to an existing channel) plus `unreadCount`; separate from `/notifications` |
+| `PATCH` | `/chat/notices/:id/read` | signed in | Mark one chat notice read and broadcast the new unread total |
+| `POST` | `/events/:eventId/teams/:teamId/chat` | approved team leader | Create the team's single encrypted chat channel while `PUBLISHED`; `409` if it already exists |
+| `GET` | `/events/:eventId/teams/:teamId/chat?deviceId=<id>` | approved team member | Chat snapshot: roster, device public keys, epochs, the caller device's wrapped keys, the latest ciphertext page, and `nextCursor` |
+| `GET` | `/events/:eventId/teams/:teamId/chat/messages?deviceId=<id>&before=<messageId>&limit=<1-50>` | approved team member | Older ciphertext page strictly before the cursor message, returned chronologically with the next `nextCursor` |
+| `POST` | `/events/:eventId/teams/:teamId/chat/epochs` | approved team member | Publish a new group-key epoch with one wrapped key per approved team device |
+| `POST` | `/events/:eventId/teams/:teamId/chat/messages` | approved team member | Store one AES-GCM ciphertext message under the latest epoch; `409` if the epoch is stale |
 | `GET` | `/admin/events` | admin | Every event, drafts included, with `registrationCount` |
 | `POST` | `/admin/events` | admin | Create an event |
 | `GET` | `/admin/events/:id` | admin | Read one event whatever its status |
@@ -191,8 +204,24 @@ handshake carries the access JWT in `auth.token`, verified like a request token;
 banned users are dropped before they join. Each user joins a `user:<id>` room, so new rows arrive
 as `notification:new`, read changes as `notification:read` with `{ ids, unreadCount }` (whether
 the mark came through the REST endpoint or the socket), and the count changes as
-`notification:unreadCount`. The SPA mounts the socket once, in `AppShell`, so it survives route
-changes.
+`notification:unreadCount`. Every accepted socket also receives a `heartbeat` with
+`{ at, intervalMs: 15000 }` immediately and every 15 seconds until it disconnects; the client
+answers with `heartbeat:ack`. An in-memory presence map tracks each connected socket, whether its
+user is `online`, and `lastSeenAt`: the user stays online while any socket is connected, silent
+sockets expire after 45 seconds, and the last disconnect marks the user offline with a current
+`lastSeenAt`. Approved teammates receive `presence:snapshot` on connect and `presence:update`
+transitions, which the chat UI renders as green dots and last-seen labels. Chat epochs and
+ciphertext messages are broadcast as `chat:epoch` and `chat:message` to the user rooms of the
+current approved team members. Chat-only notices arrive as `chat:notice` and read changes as
+`chat:noticeRead` with `{ ids, unreadCount }`, keeping them out of the normal notification inbox.
+Incoming `notification:new` rows enter the notification toaster queue (one visible toast every
+2 seconds), while live `chat:message` and `chat:notice` events enter the message toaster queue
+(one visible toast every 0.5 seconds) with decrypted chat text when available. The notification
+and message alerts (`notification_alert.wav`, `message_alert.wav` under
+`public/assets/sounds/`) play only when their toast is shown. After more than ten message alerts
+inside a five-second burst window, `message_alert.wav` is muted for 2 seconds and resumes when
+the timeout ends. The SPA keeps one shared authenticated socket for notifications and chat; it
+survives route changes while the shell is mounted and is released when the last consumer closes.
 
 ### Data model
 
@@ -205,6 +234,12 @@ changes.
 | `Participant` | An accepted place at an event, created when an application is accepted; unique `(eventId, userId)` |
 | `Team` | A recruiting team for one event: `name`, `title`, `additionalMessage`, creator/leader; unique name per event (case-insensitive) |
 | `TeamMember` | A user's team membership or pending join request: `role` (`LEADER`/`MEMBER`) and `status` (`PENDING`/`APPROVED`); unique `(eventId, userId)` |
+| `ChatChannel` | One encrypted chat per team: unique `teamId`, creator, timestamps |
+| `ChatDevice` | One browser's public P-256 chat key: client-generated `id`, `userId`, `publicKeyJwk`; private keys stay in the browser |
+| `ChatKeyEpoch` | A group-key generation for a channel: creator user and device, timestamp; the AES key itself is never stored |
+| `ChatKeyEnvelope` | One epoch's group key wrapped for one recipient device with ECDH and AES-GCM; unique `(epochId, recipientDeviceId)` |
+| `ChatMessage` | One encrypted message: channel, sender user and device, epoch, `iv`, `ciphertext`, timestamp |
+| `ChatNotice` | One chat-only alert for a member (`CHANNEL_CREATED` or `ADDED_TO_CHANNEL`): user, channel, optional actor, message, `read`, timestamp; never written to `Notification` |
 | `HackathonEvent` | Title, description, schedule, deadline, location, images, status |
 | `Company` | A sponsor organisation |
 | `Sponsor` | Joins a `Company` to an event with a tier and contribution |
@@ -221,6 +256,24 @@ notification to the leader with the requester's `userId` and a deep link
 (`/hackathon?id=...&teamId=...&userId=...`); opening the notice scrolls to the team section and
 highlights that pending request. Accepting or rejecting the request sends the requester a
 `team.requestAccepted` or `team.requestRejected` notification linking back to the event page.
+When the team already has a chat channel, accepting the request also creates a chat-only
+`ADDED_TO_CHANNEL` notice for the new member and broadcasts it on the chat stream; a notice
+failure is logged without undoing the approval.
+
+A team's chat is created by its leader while the event is `PUBLISHED`; the unique `ChatChannel.teamId`
+enforces one channel per team, and there are no direct messages or direct channels. Approved team
+members encrypt messages in the browser with an AES-256-GCM group key. Each epoch's key is wrapped
+once per registered browser device using ECDH P-256 + HKDF-SHA256 + AES-256-GCM, and the API stores
+only public device keys, wrapped keys, IVs, and ciphertext. A new device that lacks the latest
+epoch's key publishes a fresh epoch for every approved device so it can join the conversation
+without reading older messages. Reads stay available after the event closes, but new epochs and
+messages are refused; the UI becomes read-only. Channel creation and approval of a member into an
+existing channel produce chat-only notices, never normal notifications. The nav chat icon opens a
+separate chat list (latest unread message, or `4+ new messages` when more are waiting) and each
+chat opens in a draggable, resizable popup whose default size is also its minimum; a notice click
+opens the popup at that default size. Decrypted messages and read markers live in localStorage per
+account (`team-chat:local:v1:<userId>`), so older local history is merged with fresh server pages
+and unread state survives reloads. See spec 0008 for the protocol, limits, and trust boundary.
 
 An application starts `IN_PROGRESS`. An admin decision moves it to `ACCEPTED` or `REJECTED`
 once, and a rejection may store the admin's optional `reasonForRejection`. Accepting creates
@@ -305,8 +358,8 @@ npm run build
 ## Documentation
 
 - `server/docs/specs/` holds numbered design records: auth, tokens (including profile and
-  avatar), events and sponsors, async email, event registrations, notifications, and teams.
-  Update the relevant spec when behavior changes.
+  avatar), events and sponsors, async email, event registrations, notifications, teams, and team
+  chat. Update the relevant spec when behavior changes.
 - `server/docs/scope/scope.md` is the feature checklist.
 - `AGENTS.md`, `client/AGENTS.md`, and `server/AGENTS.md` are the working rules for each
   package. Read the one that matches the code before editing.

@@ -43,6 +43,10 @@
   --message-tone: var(--color-danger);
 }
 
+.message-card[data-tone='message'] {
+  --message-tone: var(--color-signal);
+}
+
 .message-card__mark {
   display: grid;
   flex: 0 0 auto;
@@ -77,6 +81,13 @@
   line-height: 1.45;
   overflow-wrap: anywhere;
   color: var(--color-body);
+}
+
+.message-card[data-tone='message'] .message-card__body {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 4;
+  overflow: hidden;
 }
 
 .message-card__close {

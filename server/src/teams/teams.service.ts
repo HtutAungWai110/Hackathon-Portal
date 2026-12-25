@@ -8,6 +8,7 @@ import {
 } from '@nestjs/common';
 import { Prisma } from '../generated/prisma/client.js';
 import type { PublicUser } from '../auth/session/public-user.js';
+import { ChatService } from '../chat/chat.service.js';
 import { NotificationsService } from '../notifications/notifications.service.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import type { CreateTeamDto } from './dto/create-team.dto.js';
@@ -28,6 +29,7 @@ const TEAM_DETAIL_SELECT = {
   createdAt: true,
   updatedAt: true,
   createdBy: { select: { id: true, name: true, image: true } },
+  chatChannel: { select: { id: true } },
   members: {
     where: { status: 'APPROVED', role: 'MEMBER' },
     orderBy: { createdAt: 'asc' },
@@ -68,6 +70,8 @@ export type TeamDetail = {
   updatedAt: Date;
   leader: TeamPerson;
   members: TeamPerson[];
+  /** Null until the leader creates the team's single chat channel. */
+  chatChannelId: string | null;
 };
 
 export type TeamRequest = {
@@ -110,6 +114,7 @@ function mapTeam(row: TeamDetailRow): TeamDetail {
     updatedAt: row.updatedAt,
     leader: row.createdBy,
     members: row.members.map((member) => member.user),
+    chatChannelId: row.chatChannel?.id ?? null,
   };
 }
 
@@ -160,6 +165,7 @@ export class TeamsService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly notifications: NotificationsService,
+    private readonly chat: ChatService,
   ) {}
 
   /** Public teams of a published or finished event. */
@@ -457,6 +463,18 @@ export class TeamsService {
       actor,
       'APPROVED',
     );
+    try {
+      await this.chat.notifyMemberAddedToChannel(
+        eventId,
+        teamId,
+        approved.userId,
+        actor,
+      );
+    } catch (error) {
+      this.logger.error(
+        `Could not add user ${approved.userId} to team ${teamId} chat notices: ${describeError(error)}`,
+      );
+    }
     return { id: approved.userId, status: 'APPROVED' };
   }
 

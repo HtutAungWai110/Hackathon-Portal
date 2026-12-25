@@ -8,6 +8,7 @@ import { NotificationsController } from './notifications.controller.js';
 import { NotificationsGateway } from './notifications.gateway.js';
 import { NotificationsProcessor } from './notifications.processor.js';
 import { NotificationsService } from './notifications.service.js';
+import { PresenceService } from './presence.service.js';
 
 /**
  * The notice inbox. The producer (`NotificationsService.notify`) is called by
@@ -32,7 +33,12 @@ import { NotificationsService } from './notifications.service.js';
     SessionModule,
   ],
   controllers: [NotificationsController],
-  providers: [NotificationsService, NotificationsProcessor, NotificationsGateway],
-  exports: [NotificationsService],
+  providers: [
+    NotificationsService,
+    NotificationsProcessor,
+    PresenceService,
+    NotificationsGateway,
+  ],
+  exports: [NotificationsService, NotificationsGateway],
 })
 export class NotificationsModule {}

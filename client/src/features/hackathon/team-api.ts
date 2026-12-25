@@ -17,6 +17,8 @@ export type TeamDetail = {
   updatedAt: string;
   leader: TeamPerson;
   members: TeamPerson[];
+  /** Null until the leader creates the team's single chat channel. */
+  chatChannelId: string | null;
 };
 
 export type TeamRequest = {

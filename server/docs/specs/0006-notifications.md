@@ -61,6 +61,11 @@ one producer, and a live push on the socket that the SPA already talks over for.
   and a close button. The toast fades out slowly on its own (pausing while hovered or focused)
   and is removed when its row is read elsewhere. A toast is a preview only; it never marks the
   row read.
+- **AC-11**: Arrival toasts wait in a FIFO queue that releases at most one toast every 2 seconds;
+  a single toast shows immediately and a burst is spaced out. The notification alert sound
+  (`notification_alert.wav`) plays only when a queued toast is actually shown, not when it is
+  enqueued. Clearing the session clears both visible and waiting toasts, and dismissing a read row
+  removes it from the waiting queue as well.
 
 ## Decision
 
@@ -98,9 +103,11 @@ room. Message handling is `@SubscribeMessage('notification:read')`; the gateway 
 connection and the arrival stack outlive a route change. `useUnreadNotifications` (REST,
 unread-only) and `useMarkNotificationRead` feed `NotificationsBell`; each `NotificationBellRow`
 marks itself read when it is visible. The live half is `notification-toast-store` (a Zustand
-queue, not server state) drawn by `NotificationToaster` / `NotificationToastCard`, which uses
-motion for the entrance, the slow fade, and the stack reflow. Read marks persist to localStorage
-on every path in AC-7 and are filtered out of the unread page.
+visible stack fed by the shared 2-second FIFO queue in `lib/toast-queue.ts`, not server state)
+drawn by `NotificationToaster` / `NotificationToastCard`, which uses motion for the entrance, the
+slow fade, and the stack reflow. `lib/alert-sounds.ts` plays `notification_alert.wav` at show
+time, ignoring browser autoplay rejections. Read marks persist to localStorage on every path in
+AC-7 and are filtered out of the unread page.
 
 **Key invariants**:
 - One row per receiver; nothing the API does writes rows directly.

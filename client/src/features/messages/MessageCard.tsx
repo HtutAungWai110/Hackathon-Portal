@@ -1,6 +1,11 @@
 import { useEffect } from 'react';
 import { motion } from 'motion/react';
-import { CheckIcon, TriangleAlertIcon, XIcon } from 'lucide-react';
+import {
+  CheckIcon,
+  MessageSquareIcon,
+  TriangleAlertIcon,
+  XIcon,
+} from 'lucide-react';
 import type { QueuedMessage } from './message-store';
 
 type MessageCardProps = {
@@ -15,6 +20,7 @@ type MessageCardProps = {
  */
 export function MessageCard({ message, onDismiss }: MessageCardProps) {
   const success = message.tone === 'success';
+  const chatMessage = message.tone === 'message';
 
   useEffect(() => {
     if (message.duration <= 0) {
@@ -47,7 +53,13 @@ export function MessageCard({ message, onDismiss }: MessageCardProps) {
       }}
     >
       <span className="message-card__mark" aria-hidden="true">
-        {success ? <CheckIcon /> : <TriangleAlertIcon />}
+        {chatMessage ? (
+          <MessageSquareIcon />
+        ) : success ? (
+          <CheckIcon />
+        ) : (
+          <TriangleAlertIcon />
+        )}
       </span>
 
       <div className="message-card__text">

@@ -1,8 +1,9 @@
 import { useEffect } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
-import { io } from 'socket.io-client';
-import { currentAccessToken, refreshSession } from '../../lib/api-client';
-import { API_URL } from '../../lib/api-config';
+import {
+  acquireRealtimeSocket,
+  releaseRealtimeSocket,
+} from '../../lib/realtime-socket';
 import {
   notificationKeys,
   type Notification,
@@ -35,21 +36,9 @@ export function useNotificationSocket(userId: string | null) {
       return;
     }
 
-    const socket = io(API_URL, {
-      withCredentials: true,
-      auth: (cb) => {
-        void (async () => {
-          let token = currentAccessToken();
-          if (token === null) {
-            await refreshSession();
-            token = currentAccessToken();
-          }
-          cb({ token });
-        })();
-      },
-    });
+    const socket = acquireRealtimeSocket();
 
-    socket.on('notification:new', (row: Notification) => {
+    const onNew = (row: Notification) => {
       const alreadyRead = readNotificationIds().has(row.id);
       const normalized = { ...row, read: alreadyRead || row.read };
       saveNotificationsToCache([normalized]);
@@ -72,9 +61,15 @@ export function useNotificationSocket(userId: string | null) {
           };
         },
       );
-    });
+    };
 
-    socket.on('notification:read', ({ ids, unreadCount }: { ids: string[]; unreadCount: number }) => {
+    const onRead = ({
+      ids,
+      unreadCount,
+    }: {
+      ids: string[];
+      unreadCount: number;
+    }) => {
       saveReadIds(ids);
       markCachedNotificationsRead(ids);
       dismissNotificationToasts(ids);
@@ -85,17 +80,24 @@ export function useNotificationSocket(userId: string | null) {
             ? old
             : { ...old, items: markRowsRead(old.items, ids), unreadCount },
       );
-    });
+    };
 
-    socket.on('notification:unreadCount', ({ count }: { count: number }) => {
+    const onUnreadCount = ({ count }: { count: number }) => {
       queryClient.setQueriesData<NotificationsPage>(
         { queryKey: notificationKeys.unread() },
         (old) => (old === undefined ? old : { ...old, unreadCount: count }),
       );
-    });
+    };
+
+    socket.on('notification:new', onNew);
+    socket.on('notification:read', onRead);
+    socket.on('notification:unreadCount', onUnreadCount);
 
     return () => {
-      socket.disconnect();
+      socket.off('notification:new', onNew);
+      socket.off('notification:read', onRead);
+      socket.off('notification:unreadCount', onUnreadCount);
+      releaseRealtimeSocket();
       // The next connection may belong to another account; its notices are
       // not this one's, so nothing from this session stays on screen.
       clearNotificationToasts();

@@ -1,6 +1,11 @@
 import { create } from 'zustand';
+import { playAlertSound, type AlertSound } from '../../lib/alert-sounds';
+import {
+  createToastQueue,
+  MESSAGE_TOAST_DELAY_MS,
+} from '../../lib/toast-queue';
 
-export type MessageTone = 'success' | 'error';
+export type MessageTone = 'success' | 'error' | 'message';
 
 export type QueuedMessage = {
   id: string;
@@ -11,6 +16,8 @@ export type QueuedMessage = {
   body: string | null;
   /** Milliseconds on screen before it dismisses itself. */
   duration: number;
+  /** Alert played when this message reaches the visible stack. */
+  sound: AlertSound | null;
 };
 
 export type MessageInput = {
@@ -19,12 +26,15 @@ export type MessageInput = {
   body?: string;
   /** Overrides the tone's default lifetime. */
   duration?: number;
+  /** Optional sound for an incoming chat message or notice. */
+  sound?: AlertSound;
 };
 
 /** A receipt can go quickly; a failure is worth reading twice. */
 const DEFAULT_DURATION: Record<MessageTone, number> = {
   success: 5_000,
   error: 9_000,
+  message: 7_000,
 };
 
 /** Enough for a burst of actions without covering the page. */
@@ -35,8 +45,8 @@ let nextId = 0;
 type MessageState = {
   /** Newest first, because the stack renders from the top down. */
   messages: QueuedMessage[];
-  push: (input: MessageInput) => string;
   dismiss: (id: string) => void;
+  clear: () => void;
 };
 
 /**
@@ -50,37 +60,52 @@ type MessageState = {
 export const useMessageStore = create<MessageState>()((set) => ({
   messages: [],
 
-  push: (input) => {
-    const id = `message-${(nextId += 1)}`;
-    const message: QueuedMessage = {
-      id,
-      tone: input.tone,
-      title: input.title,
-      body: input.body ?? null,
-      duration: input.duration ?? DEFAULT_DURATION[input.tone],
-    };
-
-    // The oldest message leaves when the cap is reached; its card unmounts,
-    // which also clears the timer it was holding.
-    set((state) => ({
-      messages: [message, ...state.messages].slice(0, MAX_MESSAGES),
-    }));
-
-    return id;
-  },
-
   dismiss: (id) => {
     set((state) => ({
       messages: state.messages.filter((message) => message.id !== id),
     }));
   },
+
+  clear: () => {
+    set({ messages: [] });
+  },
 }));
+
+const messageQueue = createToastQueue<QueuedMessage>(
+  (message) => {
+    // The oldest message leaves when the cap is reached; its card unmounts,
+    // which also clears the timer it was holding.
+    useMessageStore.setState((state) => ({
+      messages: [message, ...state.messages].slice(0, MAX_MESSAGES),
+    }));
+    if (message.sound !== null) {
+      playAlertSound(message.sound);
+    }
+  },
+  MESSAGE_TOAST_DELAY_MS,
+);
 
 /**
  * The way a non component reaches the queue: `useMessageStore.getState()` is
  * stable, so a mutation callback or a plain module can push a message without
- * subscribing to the stack.
+ * subscribing to the stack. Messages are released one every 0.5 seconds.
  */
 export function pushMessage(input: MessageInput): string {
-  return useMessageStore.getState().push(input);
+  const id = `message-${(nextId += 1)}`;
+  const message: QueuedMessage = {
+    id,
+    tone: input.tone,
+    title: input.title,
+    body: input.body ?? null,
+    duration: input.duration ?? DEFAULT_DURATION[input.tone],
+    sound: input.sound ?? null,
+  };
+  messageQueue.enqueue(message);
+  return id;
+}
+
+/** Clear waiting and visible messages when the signed in account changes. */
+export function clearMessages(): void {
+  messageQueue.clear();
+  useMessageStore.getState().clear();
 }

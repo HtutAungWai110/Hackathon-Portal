@@ -62,6 +62,13 @@ model User {
   points              Int          @default(0)
   createdTeams        Team[]       @relation("TeamCreator")
   teamMemberships     TeamMember[]
+  chatDevices         ChatDevice[]
+  createdChatChannels ChatChannel[] @relation("ChatChannelCreator")
+  createdChatEpochs   ChatKeyEpoch[]
+  chatKeyEnvelopes    ChatKeyEnvelope[]
+  chatMessages        ChatMessage[]
+  chatNotices         ChatNotice[]  @relation("ChatNoticeReceiver")
+  createdChatNotices  ChatNotice[]  @relation("ChatNoticeActor")
 }
 
 model Session {
@@ -209,6 +216,7 @@ model Team {
   event             HackathonEvent @relation(fields: [eventId], references: [id], onDelete: Cascade)
   createdBy         User         @relation("TeamCreator", fields: [createdById], references: [id], onDelete: Cascade)
   members           TeamMember[]
+  chatChannel       ChatChannel?
 
   @@unique([eventId, name])
   @@index([eventId, createdAt])
@@ -235,6 +243,127 @@ model TeamMember {
   @@unique([teamId, userId])
   @@index([teamId, status, createdAt])
   @@index([userId])
+}
+
+/// One team's encrypted chat. `teamId` is unique, so a team has at most one
+/// channel and there is no direct-message surface anywhere.
+model ChatChannel {
+  id          String         @id @default(cuid())
+  teamId      String         @unique
+  createdById String
+  createdAt   DateTime       @default(now())
+  updatedAt   DateTime       @updatedAt
+  team        Team           @relation(fields: [teamId], references: [id], onDelete: Cascade)
+  createdBy   User           @relation("ChatChannelCreator", fields: [createdById], references: [id], onDelete: Cascade)
+  epochs      ChatKeyEpoch[]
+  messages    ChatMessage[]
+  notices     ChatNotice[]
+
+  @@index([createdById])
+}
+
+enum ChatNoticeKind {
+  CHANNEL_CREATED
+  ADDED_TO_CHANNEL
+}
+
+/// One member's chat-only alert that a channel was opened or that they were
+/// added to an existing channel. Kept apart from the normal Notification inbox:
+/// the chat icon and chat inbox read this table, never the bell.
+model ChatNotice {
+  id        String         @id @default(cuid())
+  userId    String
+  channelId String
+  actorId   String?
+  kind      ChatNoticeKind
+  message   String
+  read      Boolean        @default(false)
+  createdAt DateTime       @default(now())
+  user      User           @relation("ChatNoticeReceiver", fields: [userId], references: [id], onDelete: Cascade)
+  actor     User?          @relation("ChatNoticeActor", fields: [actorId], references: [id], onDelete: SetNull)
+  channel   ChatChannel    @relation(fields: [channelId], references: [id], onDelete: Cascade)
+
+  @@index([userId, read, createdAt])
+  @@index([channelId])
+  @@index([actorId])
+}
+
+/// One browser profile's public chat key. The private half never leaves the
+/// device, so the server only ever stores this public JWK and ciphertext.
+model ChatDevice {
+  id            String            @id
+  userId        String
+  publicKeyJwk  Json
+  createdAt     DateTime          @default(now())
+  lastSeenAt    DateTime          @default(now())
+  user          User              @relation(fields: [userId], references: [id], onDelete: Cascade)
+  createdEpochs ChatKeyEpoch[]    @relation("EpochCreatorDevice")
+  envelopes     ChatKeyEnvelope[]
+  messages      ChatMessage[]
+
+  @@index([userId])
+}
+
+/// An AES-256-GCM group key generation for one channel. New epochs are created
+/// when a member has no envelope for the latest one, so a newly accepted member
+/// cannot read ciphertext sent before they could decrypt it.
+model ChatKeyEpoch {
+  id              String            @id @default(cuid())
+  channelId       String
+  creatorUserId   String
+  creatorDeviceId String
+  createdAt       DateTime          @default(now())
+  channel         ChatChannel       @relation(fields: [channelId], references: [id], onDelete: Cascade)
+  creatorUser     User              @relation(fields: [creatorUserId], references: [id], onDelete: Cascade)
+  creatorDevice   ChatDevice        @relation("EpochCreatorDevice", fields: [creatorDeviceId], references: [id], onDelete: Cascade)
+  envelopes       ChatKeyEnvelope[]
+  messages        ChatMessage[]
+
+  @@index([channelId, createdAt])
+  @@index([creatorUserId])
+  @@index([creatorDeviceId])
+}
+
+/// The group key of one epoch wrapped to one recipient device with ECDH and
+/// AES-GCM. The server stores only the wrapped key, never the group key.
+model ChatKeyEnvelope {
+  id                String       @id @default(cuid())
+  epochId           String
+  recipientUserId   String
+  recipientDeviceId String
+  iv                String
+  ciphertext        String
+  createdAt         DateTime     @default(now())
+  epoch             ChatKeyEpoch @relation(fields: [epochId], references: [id], onDelete: Cascade)
+  recipientUser     User         @relation(fields: [recipientUserId], references: [id], onDelete: Cascade)
+  recipientDevice   ChatDevice   @relation(fields: [recipientDeviceId], references: [id], onDelete: Cascade)
+
+  @@unique([epochId, recipientDeviceId])
+  @@index([recipientDeviceId])
+  @@index([recipientUserId])
+}
+
+/// One encrypted chat message. `iv`, `ciphertext`, and the epoch id are all the
+/// server has; sender metadata is authenticated as AES-GCM additional data on
+/// the clients.
+model ChatMessage {
+  id             String       @id @default(cuid())
+  channelId      String
+  senderId       String
+  senderDeviceId String
+  epochId        String
+  iv             String
+  ciphertext     String
+  createdAt      DateTime     @default(now())
+  channel        ChatChannel  @relation(fields: [channelId], references: [id], onDelete: Cascade)
+  sender         User         @relation(fields: [senderId], references: [id], onDelete: Cascade)
+  senderDevice   ChatDevice   @relation(fields: [senderDeviceId], references: [id], onDelete: Cascade)
+  epoch          ChatKeyEpoch @relation(fields: [epochId], references: [id], onDelete: Cascade)
+
+  @@index([channelId, createdAt])
+  @@index([senderId])
+  @@index([senderDeviceId])
+  @@index([epochId])
 }
 
 /// A company that can sponsor events. One row, reused across every event it

@@ -1,12 +1,25 @@
+import { Logger, OnModuleDestroy } from '@nestjs/common';
 import { SubscribeMessage, WebSocketGateway, WebSocketServer } from '@nestjs/websockets';
 import type { Server, Socket } from 'socket.io';
 import { clientOrigins } from '../config/client-origins.js';
 import { isBanned } from '../auth/session/public-user.js';
 import { SessionService } from '../auth/session/session.service.js';
 import { PrismaService } from '../prisma/prisma.service.js';
-import { userSocketRoom } from './notifications.constants.js';
+import {
+  HEARTBEAT_ACK_EVENT,
+  HEARTBEAT_EVENT,
+  HEARTBEAT_INTERVAL_MS,
+  HEARTBEAT_TIMEOUT_MS,
+  PRESENCE_SNAPSHOT_EVENT,
+  PRESENCE_UPDATE_EVENT,
+  userSocketRoom,
+} from './notifications.constants.js';
 import { NotificationsService } from './notifications.service.js';
 import type { NotificationRow } from './notifications.types.js';
+import {
+  PresenceService,
+  type PresenceStatus,
+} from './presence.service.js';
 
 /**
  * The two-way channel. The server sends `notification:new`,
@@ -19,6 +32,12 @@ import type { NotificationRow } from './notifications.types.js';
  * authenticated like an HTTP request rather than by a cookie the server can't
  * read reliably in a cross-origin handshake. Verification mirrors the JWT
  * guard: unknown or banned users are dropped before they join a room.
+ *
+ * Every accepted socket also receives a server heartbeat immediately and then
+ * every 15 seconds until it disconnects; the client acknowledges each one so
+ * `PresenceService` can expire dead sockets. Teammates receive the user's
+ * online/last-seen presence. Chat events ride the same user rooms through
+ * `emitToUsers`, so a client keeps one authenticated connection.
  */
 @WebSocketGateway({
   cors: {
@@ -29,8 +48,10 @@ import type { NotificationRow } from './notifications.types.js';
     credentials: true,
   },
 })
-export class NotificationsGateway {
+export class NotificationsGateway implements OnModuleDestroy {
+  private readonly logger = new Logger(NotificationsGateway.name);
   private readonly sockets = new Map<string, string>();
+  private readonly heartbeats = new Map<string, ReturnType<typeof setInterval>>();
 
   @WebSocketServer() private readonly server!: Server;
 
@@ -38,6 +59,7 @@ export class NotificationsGateway {
     private readonly sessions: SessionService,
     private readonly prisma: PrismaService,
     private readonly notifications: NotificationsService,
+    private readonly presence: PresenceService,
   ) {}
 
   async handleConnection(client: Socket): Promise<void> {
@@ -49,11 +71,25 @@ export class NotificationsGateway {
       return;
     }
     this.sockets.set(client.id, userId);
+    const change = this.presence.connect(userId, client.id);
     await client.join(userSocketRoom(userId));
+    await this.announcePresence(client, userId, change.becameOnline === true);
+    this.startHeartbeat(client);
   }
 
   async handleDisconnect(client: Socket): Promise<void> {
+    this.stopHeartbeat(client.id);
     this.sockets.delete(client.id);
+    const change = this.presence.disconnect(client.id);
+    if (change?.becameOffline === true) {
+      await this.broadcastPresence(change.userId, change.status);
+    }
+  }
+
+  onModuleDestroy(): void {
+    for (const clientId of this.heartbeats.keys()) {
+      this.stopHeartbeat(clientId);
+    }
   }
 
   /**
@@ -83,6 +119,15 @@ export class NotificationsGateway {
     }
   }
 
+  /** Each heartbeat acknowledgement keeps this socket's presence fresh. */
+  @SubscribeMessage(HEARTBEAT_ACK_EVENT)
+  handleHeartbeatAck(client: Socket): void {
+    if (!this.sockets.has(client.id)) {
+      return;
+    }
+    this.presence.acknowledge(client.id);
+  }
+
   emitNew(row: NotificationRow): void {
     this.server
       .to(userSocketRoom(row.receiverId))
@@ -103,6 +148,96 @@ export class NotificationsGateway {
     this.server
       .to(userSocketRoom(userId))
       .emit('notification:unreadCount', { count });
+  }
+
+  /** Send one event to each distinct user's room on the shared socket. */
+  emitToUsers(
+    userIds: readonly string[],
+    event: string,
+    payload: unknown,
+  ): void {
+    for (const userId of new Set(userIds)) {
+      this.server.to(userSocketRoom(userId)).emit(event, payload);
+    }
+  }
+
+  private async announcePresence(
+    client: Socket,
+    userId: string,
+    becameOnline: boolean,
+  ): Promise<void> {
+    try {
+      const peers = await this.presence.sharedTeamUserIds(userId);
+      client.emit(PRESENCE_SNAPSHOT_EVENT, {
+        users: this.presence.snapshot(peers),
+      });
+      if (becameOnline && peers.length > 0) {
+        this.emitToUsers(
+          peers,
+          PRESENCE_UPDATE_EVENT,
+          this.presence.get(userId),
+        );
+      }
+    } catch (error) {
+      this.logger.error(
+        `Could not announce presence for user ${userId}: ${
+          error instanceof Error ? error.message : String(error)
+        }`,
+      );
+    }
+  }
+
+  private async broadcastPresence(
+    userId: string,
+    status: PresenceStatus,
+  ): Promise<void> {
+    try {
+      const peers = await this.presence.sharedTeamUserIds(userId);
+      if (peers.length > 0) {
+        this.emitToUsers(peers, PRESENCE_UPDATE_EVENT, status);
+      }
+    } catch (error) {
+      this.logger.error(
+        `Could not broadcast presence for user ${userId}: ${
+          error instanceof Error ? error.message : String(error)
+        }`,
+      );
+    }
+  }
+
+  private startHeartbeat(client: Socket): void {
+    const send = () => {
+      const now = new Date();
+      const stale = this.presence.expireIfStale(
+        client.id,
+        now,
+        HEARTBEAT_TIMEOUT_MS,
+      );
+      if (stale !== null) {
+        this.stopHeartbeat(client.id);
+        this.sockets.delete(client.id);
+        if (stale.becameOffline === true) {
+          void this.broadcastPresence(stale.userId, stale.status);
+        }
+        client.disconnect(true);
+        return;
+      }
+      client.emit(HEARTBEAT_EVENT, {
+        at: now.toISOString(),
+        intervalMs: HEARTBEAT_INTERVAL_MS,
+      });
+    };
+    send();
+    const timer = setInterval(send, HEARTBEAT_INTERVAL_MS);
+    this.heartbeats.set(client.id, timer);
+  }
+
+  private stopHeartbeat(clientId: string): void {
+    const timer = this.heartbeats.get(clientId);
+    if (timer !== undefined) {
+      clearInterval(timer);
+      this.heartbeats.delete(clientId);
+    }
   }
 
   private async authenticate(client: Socket): Promise<string> {

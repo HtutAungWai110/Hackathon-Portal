@@ -1,0 +1,191 @@
+# 0008. End-to-end encrypted team chat
+
+**Date**: 2026-12-25
+**Status**: Implemented
+
+## Summary
+
+Each team can have one encrypted chat channel, created by its leader. Approved team members read
+and send messages while the event is `PUBLISHED`; after the event closes the channel is read-only.
+There are no direct messages and no direct channels. Every message is encrypted in the sender's
+browser and only ciphertext, IVs, and wrapped group keys are stored on the server. The existing
+authenticated socket also carries a server heartbeat every 15 seconds and realtime chat events.
+
+## Context
+
+Teams already have a roster and leader-managed membership requests (spec 0007), and the portal
+already keeps one authenticated socket per tab for notifications (spec 0006). Team members need a
+private conversation that the API cannot read. The browser's built-in Web Crypto and IndexedDB
+are enough for a group-key protocol, so no new client dependency is required.
+
+## Decisions
+
+- **One team channel only**: `ChatChannel.teamId` is unique, the service also checks for an
+  existing channel for a friendly `409`, and the UI hides the create button once a channel exists.
+  Only the team `LEADER` can create it and only while the event is `PUBLISHED`. There is no
+  user-to-user or direct-channel API, model, or UI.
+- **Who can read and write**: only `APPROVED` members of the team can read the channel state,
+  publish a key epoch, or send a message. Reads stay open after the event closes so history remains
+  available; new epochs and writes return `400` once the event is no longer `PUBLISHED`.
+- **Device keys**: every browser profile generates an ECDH P-256 key pair. The private key's
+  PKCS#8 bytes are stored in IndexedDB keyed by user id and re-imported as a non-extractable key
+  for use; legacy stored `CryptoKey` records are accepted when valid, and an unreadable record is
+  replaced with a fresh device. The private key never leaves the browser. The public JWK is
+  registered with `POST /chat/devices` under a stable random device id, and a device's public key
+  cannot be changed afterwards. Losing browser storage creates a new device id; old device rows
+  stay registered and simply receive envelopes they can no longer open.
+- **Group key epochs**: a client generates an extractable AES-256-GCM group key per epoch and wraps
+  it once for every registered device of every approved team member. Each envelope uses ECDH +
+  HKDF-SHA256 (context bound to channel, sender device, and recipient device) + AES-256-GCM with
+  that same context as additional data. The server stores only the wrapped key and IV and checks
+  that envelopes cover exactly the approved team's registered devices and include the creator's
+  device. Any approved member can publish an epoch while the event is published.
+- **New members get a fresh epoch**: an approved device with no usable key for the latest epoch
+  creates the next epoch wrapped for all current devices when it opens the chat. Messages sent
+  before that epoch stay under the older key and are intentionally not readable by the newcomer.
+  Writes must use the latest epoch; a stale epoch answers `409` and the client refreshes once and
+  retries with the new key.
+- **Message encryption**: each message is AES-256-GCM encrypted with a random 96-bit IV. Additional
+  data binds the channel id, epoch id, sender user id, and sender device id, so the server cannot
+  move or re-attribute ciphertext without clients failing the tag check. The server stores and
+  broadcasts only `{ id, channelId, senderId, senderDeviceId, epochId, iv, ciphertext, createdAt }`
+  plus the public sender profile. `GET` returns the latest page of 25 messages plus a
+  `nextCursor`; `GET .../messages` pages strictly older ciphertext with `before=<oldest id>`.
+- **No new dependency**: the client uses `crypto.subtle` and IndexedDB. A browser without Web Crypto
+  or secure-context storage gets a clear error instead of a plaintext fallback.
+- **Heartbeat and presence**: the existing `NotificationsGateway` sends `heartbeat` with
+  `{ at, intervalMs: 15000 }` immediately after an accepted socket joins its user room and every
+  15 seconds afterwards; the client acknowledges each one with `heartbeat:ack`. An in-memory
+  `PresenceService` map tracks each connected socket, its user's `online` state, and `lastSeenAt`:
+  a user is online while at least one socket remains, heartbeat acknowledgements keep the socket
+  fresh, a socket silent for 45 seconds is disconnected, and the final disconnect marks the user
+  offline with `lastSeenAt` at the disconnect time. Approved teammates receive a
+  `presence:snapshot` on connect and `presence:update` transitions on the shared socket; the
+  timer is cleared on disconnect and module destroy. Chat messages and epochs are emitted through
+  the same gateway to the `user:<id>` rooms of the current approved members, and the SPA shares
+  one socket between notifications and chat.
+- **Chat inbox and notices**: chat-only notices live in `ChatNotice`, separate from the normal
+  `Notification` inbox and its localStorage keys. Opening a channel creates `CHANNEL_CREATED`
+  notices for the other approved members. Accepting a join request for a team that already has a
+  channel creates an `ADDED_TO_CHANNEL` notice for the new member, in addition to the normal
+  approval notification; notice failures are logged and never roll back the channel or approval.
+  Notices and their read marks are served by `/chat/*` routes and broadcast on `chat:notice` /
+  `chat:noticeRead`.
+- **Chat icon and popup windows**: the nav chat icon sits beside the notification bell and lists
+  approved team chats with the latest message preview, unread count, and chat notices. A chat opens
+  in a floating popup (default 420×560, which is also its minimum size) that can be dragged,
+  resized, focused, and closed; a notice click marks it read and opens the popup at that default
+  size. The chat list shows the latest unread message, or `4+ new messages` when four or more are
+  waiting. Popups belong to the signed in account and are cleared when that account signs out or
+  switches.
+- **Local cache**: decrypted messages and per-channel read markers are stored per account in
+  `localStorage` under `team-chat:local:v1:<userId>` (latest 400 messages per channel). Fresh server
+  pages are merged with older local messages by id and ordered by `(createdAt, id)`; a cached
+  plaintext is retained when the current device cannot unlock that row. Read state persists across
+  reloads, and the inbox preview decrypts the latest page without creating an epoch or marking the
+  channel read.
+- **Realtime toasts and sounds**: the notification toaster releases one visible item every 2
+  seconds from a FIFO queue, while the global message toaster releases one every 0.5 seconds; an
+  isolated arrival shows immediately. Only items actually shown start their lifetime and play
+  sound: normal notifications use `notification_alert.wav`, while incoming chat events in the
+  message toaster use `message_alert.wav`. Message alerts are spam-guarded: more than ten
+  `message_alert.wav` plays inside a five-second burst window start a two-second silence during
+  which the message alert does not play; once the timeout ends, alerts resume. `notification:new`
+  feeds the notification toaster as before. `chat:message` from another member refreshes the
+  inbox, resolves the channel and browser device, decrypts the latest page to queue a
+  sender/team/text toast (falling back to a generic encrypted-message line when decryption is
+  unavailable), and skips the sender's own echo; `chat:notice` queues a chat notice toast without
+  touching the normal notification inbox. Mutation receipts share the message toaster queue but
+  play no sound, and signing out or switching accounts clears waiting and visible toasts.
+- **Trust boundary**: the server cannot read message plaintext or unwrapped group keys, but it does
+  see channel membership, sender, device ids, timestamps, and public keys, and it serves those
+  public keys. There is no out-of-band key verification or key transparency in this pass, so a
+  malicious server could substitute device keys. This is an accepted hackathon tradeoff; the
+  server also cannot prevent a compromised member browser from copying plaintext it can decrypt.
+
+## Data model
+
+| Model | Fields that matter | Rules |
+|---|---|---|
+| `ChatChannel` | `id`, unique `teamId`, `createdById`, timestamps | Cascades with team and creator; at most one per team |
+| `ChatDevice` | `id`, `userId`, `publicKeyJwk`, `createdAt`, `lastSeenAt` | Client-generated id; public P-256 JWK only; cascades with user |
+| `ChatKeyEpoch` | `id`, `channelId`, `creatorUserId`, `creatorDeviceId`, `createdAt` | Cascades with channel, creator, and creator device; ordered newest first |
+| `ChatKeyEnvelope` | `id`, `epochId`, `recipientUserId`, `recipientDeviceId`, `iv`, `ciphertext`, `createdAt` | Unique `(epochId, recipientDeviceId)`; cascades with epoch, recipient user, and device |
+| `ChatMessage` | `id`, `channelId`, `senderId`, `senderDeviceId`, `epochId`, `iv`, `ciphertext`, `createdAt` | Cascades with channel, sender, device, and epoch; indexed by channel and time |
+| `ChatNotice` | `id`, `userId`, `channelId`, `actorId?`, `kind`, `message`, `read`, `createdAt` | Separate from `Notification`; cascades with receiver and channel, actor set null on delete |
+
+Migrations: `20261225120000_add_team_chat`, `20261225150000_add_chat_notices`.
+
+## API surface
+
+| Endpoint | Method | Auth | Notes |
+|---|---|---|---|
+| `/chat/devices` | POST | signed in | Body `{ id, publicKey: { kty: 'EC', crv: 'P-256', x, y } }`; idempotent refresh for the same user and key; `409` for another account or a changed key |
+| `/chat/channels` | GET | signed in | Approved team chats for the caller with team/event titles, `canWrite`, and latest message metadata |
+| `/chat/notices` | GET | signed in | Unread chat-only notices newest first plus `unreadCount` |
+| `/chat/notices/:id/read` | PATCH | signed in | Mark one notice read; broadcasts `chat:noticeRead` with `{ ids, unreadCount }` |
+| `/events/:eventId/teams/:teamId/chat` | POST | approved team leader | Creates the team's single channel while `PUBLISHED`; `403` for non-leaders, `409` if one exists |
+| `/events/:eventId/teams/:teamId/chat?deviceId=...` | GET | approved team member | Channel, approved roster, active device public keys, epochs newest first, caller device's envelopes, the latest page of ciphertext messages (default 25), and `nextCursor`; `404` if no channel |
+| `/events/:eventId/teams/:teamId/chat/messages?deviceId=...&before=<id>&limit=<1-50>` | GET | approved team member | Older ciphertext page strictly before the cursor message, returned chronologically with the next `nextCursor`; `400` for a cursor outside the channel |
+| `/events/:eventId/teams/:teamId/chat/epochs` | POST | approved team member | Body `{ deviceId, envelopes: [{ recipientDeviceId, iv, ciphertext }] }`; must cover every registered device of the approved team and include the creator device |
+| `/events/:eventId/teams/:teamId/chat/messages` | POST | approved team member | Body `{ deviceId, epochId, iv, ciphertext }`; epoch must be the channel's latest and the sender device must have an envelope for it |
+
+Realtime events on the existing authenticated socket:
+
+- `heartbeat` — `{ at, intervalMs }`, sent on connect and every 15 seconds; the client answers
+  with `heartbeat:ack`.
+- `presence:snapshot` — `{ users: [{ userId, online, lastSeenAt }] }` for approved teammates,
+  sent to the connecting socket.
+- `presence:update` — `{ userId, online, lastSeenAt }`, broadcast to approved teammates when a
+  user comes online or loses their last socket.
+- `chat:epoch` — the new epoch metadata, sent to every approved member's user room.
+- `chat:message` — the stored ciphertext message shape, sent to every approved member's user room.
+- `chat:notice` — a chat-only notice row, sent to its recipient's user room.
+- `chat:noticeRead` — `{ ids, unreadCount }`, sent to the recipient's user room after a notice is read.
+
+## Client
+
+- `features/chat/` owns the typed API, Web Crypto helpers, IndexedDB device storage, TanStack
+  Query chat hooks, the nav chat inbox (`ChatBell`), floating popup windows (`ChatPopup`,
+  `ChatWindows`, Zustand window store), localStorage transcript/read cache, message transcript,
+  composer, and styles.
+- `lib/realtime-socket.ts` shares one authenticated socket across notifications and chat, exposes
+  the latest heartbeat time through `useSyncExternalStore`, and reads a fresh access token on each
+  reconnect attempt. `lib/toast-queue.ts` provides the shared FIFO gate (2 seconds for
+  notifications, 0.5 seconds for messages), and `lib/alert-sounds.ts` plays the bundled WAV alerts
+  from `/assets/sounds/` and enforces the message-alert spam timeout.
+- Team cards show **Create team chat** only for a published event's own-team leader when
+  `chatChannelId` is null; once a channel exists, approved members see **Open team chat**, which
+  stays available for read-only history after the event closes.
+- The chat icon shows unread chat channels/notices and opens a separate inbox listing chat notices
+  and approved team chats. Rows decrypt the latest server page into the local cache on demand and
+  show the latest unread message or `4+ new messages`; normal notifications never appear there.
+  Clicking a row opens or focuses its popup; clicking a notice marks it read first.
+- The popup shows a loading state while the device key registers and messages decrypt, an error
+  state with retry when the device or chat cannot be unlocked, an empty state, locked placeholders
+  for messages this device cannot decrypt, an `${onlineCount} online` / `Connecting…` header pill,
+  and a read-only note with no composer once the event is closed. A member roster under the header
+  shows each approved teammate with a green dot and `Online`, or a muted dot with
+  `Last seen …` for offline members; message avatars get the same green online dot. The transcript
+  loads the latest page first through an infinite query; scrolling to the top (or pressing **Load
+  older messages**) fetches older pages by cursor, prepends them in order, and preserves the scroll
+  position. The latest message marks the channel read locally. When a chat window opens, the
+  transcript scrolls to the first unread message (the oldest message after the local read marker);
+  if nothing is unread it scrolls to the bottom instead. A successful send clears the composer
+  immediately; a failed send keeps the draft for retry. Sending shows an optimistic ghost message
+  (lighter color, `Sending…` badge) in the transcript right away, like Messenger and Telegram; the
+  ghost is replaced by the confirmed server message when it arrives, and removed if the send fails.
+  Live incoming chat messages and chat notices also reach the global message toaster through
+  `useChatInboxSocket`, with their decrypted text when available and the message alert sound when shown.
+
+## Tests
+
+- `src/chat/chat.service.spec.ts` covers device registration, leader-only single-channel creation,
+  channel notices, approval-driven notices, the chat inbox list/read routes, approved-member reads,
+  cursor pages and invalid cursors, epoch coverage, latest-epoch message writes, closed-event writes,
+  and broadcasts.
+- `src/notifications/notifications.gateway.spec.ts` covers the 15-second heartbeat lifecycle,
+  heartbeat acknowledgement timeouts, presence snapshots and online/offline broadcasts, multiple
+  sockets per user, unauthenticated socket rejection, and distinct user-room broadcasts.
+- `src/teams/teams.service.spec.ts` covers the `chatChannelId` field on team detail responses and
+  approval adding the member to an existing channel's chat notices without rolling back on failure.

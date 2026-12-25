@@ -6,6 +6,7 @@ import {
 } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import { describe, expect, it, beforeEach, vi } from 'vitest';
+import { ChatService } from '../chat/chat.service.js';
 import { NotificationsService } from '../notifications/notifications.service.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { TeamsService } from './teams.service.js';
@@ -45,6 +46,7 @@ const TEAM_ROW = {
   createdAt: new Date('2026-12-24T10:00:00.000Z'),
   updatedAt: new Date('2026-12-24T10:00:00.000Z'),
   createdBy: { id: 'user_1', name: 'Avery Jumps', image: '/bucket/avatar/avery.png' },
+  chatChannel: null,
   members: [
     { user: { id: 'user_2', name: 'Riley Chen', image: null } },
   ],
@@ -54,9 +56,11 @@ describe('TeamsService', () => {
   let service: TeamsService;
   let prisma: PrismaMock;
   let notify: ReturnType<typeof vi.fn>;
+  let notifyMemberAddedToChannel: ReturnType<typeof vi.fn>;
 
   beforeEach(async () => {
     notify = vi.fn().mockResolvedValue(undefined);
+    notifyMemberAddedToChannel = vi.fn().mockResolvedValue(undefined);
     prisma = {
       hackathonEvent: {
         findFirst: vi.fn(),
@@ -90,6 +94,10 @@ describe('TeamsService', () => {
         TeamsService,
         { provide: PrismaService, useValue: prisma },
         { provide: NotificationsService, useValue: { notify } },
+        {
+          provide: ChatService,
+          useValue: { notifyMemberAddedToChannel },
+        },
       ],
     }).compile();
 
@@ -112,6 +120,7 @@ describe('TeamsService', () => {
           updatedAt: TEAM_ROW.updatedAt,
           leader: TEAM_ROW.createdBy,
           members: [{ id: 'user_2', name: 'Riley Chen', image: null }],
+          chatChannelId: null,
         },
       ]);
       expect(prisma.team.findMany).toHaveBeenCalledWith(
@@ -128,6 +137,17 @@ describe('TeamsService', () => {
         NotFoundException,
       );
       expect(prisma.team.findMany).not.toHaveBeenCalled();
+    });
+
+    it('exposes the team chat channel id once the leader creates it', async () => {
+      prisma.hackathonEvent.findFirst.mockResolvedValue({ id: 'event_1' });
+      prisma.team.findMany.mockResolvedValue([
+        { ...TEAM_ROW, chatChannel: { id: 'chat_1' } },
+      ]);
+
+      await expect(service.list('event_1')).resolves.toEqual([
+        expect.objectContaining({ chatChannelId: 'chat_1' }),
+      ]);
     });
   });
 
@@ -501,6 +521,24 @@ describe('TeamsService', () => {
           },
         },
       ]);
+      expect(notifyMemberAddedToChannel).toHaveBeenCalledWith(
+        'event_1',
+        'team_1',
+        'user_2',
+        leader,
+      );
+    });
+
+    it('keeps an approval when adding the member to the existing channel notices fails', async () => {
+      prisma.teamMember.update.mockResolvedValue({
+        userId: 'user_2',
+        status: 'APPROVED',
+      });
+      notifyMemberAddedToChannel.mockRejectedValueOnce(new Error('database down'));
+
+      await expect(
+        service.decideRequest('event_1', 'team_1', 'member_2', leader, 'accept'),
+      ).resolves.toEqual({ id: 'user_2', status: 'APPROVED' });
     });
 
     it('rejects a request by removing the pending row and notifies the requester', async () => {

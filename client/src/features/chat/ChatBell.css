@@ -1,0 +1,221 @@
+/* The chat inbox in the nav, beside the notification bell. It is anchored in
+   a portal under the button like the bell so page stacking contexts cannot
+   clip it or paint over it. */
+
+.chat-bell {
+  position: relative;
+  display: grid;
+  place-items: center;
+}
+
+.chat-bell__button {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border: 2px solid transparent;
+  border-radius: 0;
+  background: transparent;
+  color: rgba(211, 232, 238, 0.7);
+  cursor: pointer;
+  transition:
+    border-color 120ms ease,
+    color 120ms ease;
+}
+
+.chat-bell__button:hover {
+  border-color: var(--color-signal);
+  color: var(--color-signal);
+}
+
+.chat-bell__icon {
+  width: 16px;
+  height: 16px;
+}
+
+.chat-bell__dot {
+  position: absolute;
+  top: -3px;
+  right: -5px;
+  min-width: 15px;
+  height: 15px;
+  padding: 0 4px;
+  border-radius: 8px;
+  background: var(--color-danger);
+  color: var(--color-paper);
+  font-family: var(--font-mono);
+  font-size: 9px;
+  font-weight: 700;
+  line-height: 15px;
+  text-align: center;
+  box-shadow: 2px 2px 0 #000;
+}
+
+.chat-bell__menu {
+  position: fixed;
+  z-index: 9999;
+  width: min(340px, calc(100vw - 16px));
+  max-height: min(520px, calc(100svh - 96px));
+  overflow-y: auto;
+  padding: 10px 0;
+  border: 2px solid var(--color-line-strong);
+  background: #0e1419;
+  box-shadow: 3px 3px 0 #000;
+}
+
+.chat-bell__section + .chat-bell__section {
+  margin-top: 6px;
+  padding-top: 6px;
+  border-top: 2px solid var(--color-line);
+}
+
+.chat-bell__menu-label {
+  margin: 0 0 6px;
+  padding: 0 12px;
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--color-muted);
+}
+
+.chat-bell__items {
+  display: grid;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.chat-bell__row {
+  display: grid;
+  gap: 3px;
+  width: 100%;
+  padding: 9px 12px;
+  border: 0;
+  border-left: 4px solid transparent;
+  background: transparent;
+  color: var(--color-body);
+  font-family: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.chat-bell__row:hover {
+  background: var(--color-line);
+}
+
+.chat-bell__row--unread {
+  border-left-color: var(--color-signal);
+  background: rgba(41, 240, 255, 0.05);
+}
+
+.chat-bell__row--notice {
+  border-left-color: var(--color-success);
+}
+
+.chat-bell__row-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.chat-bell__team {
+  min-width: 0;
+  overflow: hidden;
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--color-chalk);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.chat-bell__event {
+  font-family: var(--font-mono);
+  font-size: 9.5px;
+  letter-spacing: 0.04em;
+  color: var(--color-muted);
+}
+
+.chat-bell__preview {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  font-size: 13px;
+  line-height: 1.4;
+  color: var(--color-body);
+  overflow-wrap: anywhere;
+}
+
+.chat-bell__row--unread .chat-bell__preview {
+  color: var(--color-chalk);
+}
+
+.chat-bell__meta {
+  font-family: var(--font-mono);
+  font-size: 9.5px;
+  color: var(--color-muted);
+}
+
+.chat-bell__badge {
+  flex: none;
+  padding: 1px 5px;
+  border: 2px solid var(--color-signal);
+  background: var(--color-signal-soft);
+  color: var(--color-signal);
+  font-family: var(--font-mono);
+  font-size: 9px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  line-height: 1.4;
+  text-transform: uppercase;
+}
+
+.chat-bell__row--notice .chat-bell__badge {
+  border-color: var(--color-success);
+  background: var(--color-success-soft);
+  color: var(--color-success);
+}
+
+.chat-bell__empty {
+  margin: 0;
+  padding: 8px 12px;
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  line-height: 1.5;
+  color: var(--color-muted);
+}
+
+.chat-bell__error {
+  display: grid;
+  gap: 8px;
+  padding: 4px 12px 8px;
+  color: #ffc2d1;
+  font-size: 12px;
+}
+
+.chat-bell__retry {
+  justify-self: start;
+  padding: 6px 10px;
+  border: 2px solid var(--color-line-strong);
+  border-radius: 0;
+  background: var(--color-ink-soft);
+  color: var(--color-signal);
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  cursor: pointer;
+}
+
+.chat-bell__retry:hover {
+  border-color: var(--color-signal);
+  color: var(--color-chalk);
+}
