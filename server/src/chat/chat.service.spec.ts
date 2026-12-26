@@ -481,6 +481,7 @@ describe('ChatService', () => {
       prisma.teamMember.findUnique.mockResolvedValue({
         teamId: 'team_1',
         status: 'APPROVED',
+        createdAt: new Date('2026-12-25T09:00:00.000Z'),
       });
       prisma.chatChannel.findUnique.mockResolvedValue(CHANNEL_ROW);
       prisma.chatDevice.findUnique.mockResolvedValue({
@@ -534,7 +535,10 @@ describe('ChatService', () => {
       expect(state.nextCursor).toBeNull();
       expect(prisma.chatMessage.findMany).toHaveBeenCalledWith(
         expect.objectContaining({
-          where: { channelId: 'chat_1' },
+          where: {
+            channelId: 'chat_1',
+            createdAt: { gte: new Date('2026-12-25T09:00:00.000Z') },
+          },
           orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
           take: 26,
         }),
@@ -581,6 +585,7 @@ describe('ChatService', () => {
   });
 
   describe('listMessages', () => {
+    const joinedAt = new Date('2026-12-25T09:00:00.000Z');
     const olderAt = new Date('2026-12-25T09:10:00.000Z');
     const middleAt = new Date('2026-12-25T09:11:00.000Z');
     const newestAt = new Date('2026-12-25T09:12:00.000Z');
@@ -608,6 +613,7 @@ describe('ChatService', () => {
       prisma.teamMember.findUnique.mockResolvedValue({
         teamId: 'team_1',
         status: 'APPROVED',
+        createdAt: joinedAt,
       });
       prisma.chatChannel.findUnique.mockResolvedValue(CHANNEL_ROW);
       prisma.chatDevice.findUnique.mockResolvedValue({
@@ -638,7 +644,10 @@ describe('ChatService', () => {
       });
       expect(prisma.chatMessage.findFirst).not.toHaveBeenCalled();
       expect(prisma.chatMessage.findMany).toHaveBeenCalledWith({
-        where: { channelId: 'chat_1' },
+        where: {
+          channelId: 'chat_1',
+          createdAt: { gte: joinedAt },
+        },
         orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
         take: 3,
         select: expect.any(Object),
@@ -672,6 +681,7 @@ describe('ChatService', () => {
       expect(prisma.chatMessage.findMany).toHaveBeenCalledWith({
         where: {
           channelId: 'chat_1',
+          createdAt: { gte: joinedAt },
           OR: [
             { createdAt: { lt: middleAt } },
             { createdAt: middleAt, id: { lt: 'message_2' } },

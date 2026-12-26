@@ -622,7 +622,11 @@ export class ChatService {
     rawDeviceId: string,
   ): Promise<ChatStateView> {
     await this.requireTeam(eventId, teamId);
-    await this.requireApprovedMember(eventId, teamId, userId);
+    const { createdAt: joinedAt } = await this.requireApprovedMember(
+      eventId,
+      teamId,
+      userId,
+    );
     const channel = await this.requireChannel(teamId);
     const deviceId = nonBlank(rawDeviceId, 'A chat device id is required.');
     await this.requireDeviceOwner(userId, deviceId);
@@ -648,7 +652,7 @@ export class ChatService {
         orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
         select: ENVELOPE_SELECT,
       }),
-      this.loadMessagePage(channel.id, null, DEFAULT_PAGE_SIZE),
+      this.loadMessagePage(channel.id, null, DEFAULT_PAGE_SIZE, joinedAt),
     ]);
 
     return {
@@ -679,7 +683,11 @@ export class ChatService {
     limit?: number,
   ): Promise<ChatMessagesPage> {
     await this.requireTeam(eventId, teamId);
-    await this.requireApprovedMember(eventId, teamId, userId);
+    const { createdAt: joinedAt } = await this.requireApprovedMember(
+      eventId,
+      teamId,
+      userId,
+    );
     const channel = await this.requireChannel(teamId);
     const deviceId = nonBlank(rawDeviceId, 'A chat device id is required.');
     await this.requireDeviceOwner(userId, deviceId);
@@ -687,6 +695,7 @@ export class ChatService {
       channel.id,
       before ?? null,
       limit ?? DEFAULT_PAGE_SIZE,
+      joinedAt,
     );
   }
 
@@ -874,10 +883,10 @@ export class ChatService {
     eventId: string,
     teamId: string,
     userId: string,
-  ): Promise<void> {
+  ): Promise<{ createdAt: Date }> {
     const membership = await this.prisma.teamMember.findUnique({
       where: { eventId_userId: { eventId, userId } },
-      select: { teamId: true, status: true },
+      select: { teamId: true, status: true, createdAt: true },
     });
     if (
       membership === null ||
@@ -888,6 +897,7 @@ export class ChatService {
         'Only approved members of this team can use its chat.',
       );
     }
+    return { createdAt: membership.createdAt };
   }
 
   private async requireChannel(teamId: string): Promise<ChatChannelView> {
@@ -929,6 +939,7 @@ export class ChatService {
     channelId: string,
     before: string | null,
     limit: number,
+    joinedAt?: Date,
   ): Promise<ChatMessagesPage> {
     const pageSize = Math.min(Math.max(limit, 1), MAX_PAGE_SIZE);
     let olderThan: { createdAt: Date; id: string } | null = null;
@@ -949,6 +960,9 @@ export class ChatService {
     const rows = await this.prisma.chatMessage.findMany({
       where: {
         channelId,
+        ...(joinedAt === null || joinedAt === undefined
+          ? {}
+          : { createdAt: { gte: joinedAt } }),
         ...(olderThan === null
           ? {}
           : {
