@@ -250,9 +250,15 @@ model TeamMember {
 model ChatChannel {
   id          String         @id @default(cuid())
   teamId      String         @unique
+  /// Optional chat-specific display name override. When null, the team name
+  /// is shown instead.
+  name        String?
   createdById String
   createdAt   DateTime       @default(now())
   updatedAt   DateTime       @updatedAt
+  /// Optional uploaded avatar URL. When null, the chat renders the first two
+  /// capital letters of the chat name as a fallback.
+  chatImage   String?
   team        Team           @relation(fields: [teamId], references: [id], onDelete: Cascade)
   createdBy   User           @relation("ChatChannelCreator", fields: [createdById], references: [id], onDelete: Cascade)
   epochs      ChatKeyEpoch[]

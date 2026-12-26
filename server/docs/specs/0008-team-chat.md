@@ -76,6 +76,11 @@ are enough for a group-key protocol, so no new client dependency is required.
      new device never sees "Encrypted with a key from before this device joined" bubbles for
      messages under epochs it cannot decrypt. Older epochs and envelopes remain in the database
      untouched; they simply aren't paginated to members who can't decrypt them.
+- **Chat image and rename**: team leaders can rename the chat channel (`PATCH /chat`) and upload
+  an avatar image (`POST /chat/avatar`). The avatar is stored under `bucket/avatar/` and served
+  at `/bucket/avatar/`. In the UI, the chat header shows the uploaded avatar when present;
+  otherwise it renders the first two capital letters of the chat name as a fallback. Both
+  operations are leader-only and rate-limited to 5 requests per second.
 - **Chat inbox and notices**: chat-only notices live in `ChatNotice`, separate from the normal
   `Notification` inbox and its localStorage keys. Opening a channel creates `CHANNEL_CREATED`
   notices for the other approved members. Accepting a join request for a team that already has a
@@ -119,14 +124,14 @@ are enough for a group-key protocol, so no new client dependency is required.
 
 | Model | Fields that matter | Rules |
 |---|---|---|
-| `ChatChannel` | `id`, unique `teamId`, `createdById`, timestamps | Cascades with team and creator; at most one per team |
+| `ChatChannel` | `id`, unique `teamId`, `createdById`, `name`?, `chatImage`?, timestamps | Cascades with team and creator; at most one per team. `name` overrides the team name for chat display; `chatImage` is an uploaded avatar URL. |
 | `ChatDevice` | `id`, `userId`, `publicKeyJwk`, `createdAt`, `lastSeenAt` | Client-generated id; public P-256 JWK only; cascades with user |
 | `ChatKeyEpoch` | `id`, `channelId`, `creatorUserId`, `creatorDeviceId`, `createdAt` | Cascades with channel, creator, and creator device; ordered newest first |
 | `ChatKeyEnvelope` | `id`, `epochId`, `recipientUserId`, `recipientDeviceId`, `iv`, `ciphertext`, `createdAt` | Unique `(epochId, recipientDeviceId)`; cascades with epoch, recipient user, and device |
 | `ChatMessage` | `id`, `channelId`, `senderId`, `senderDeviceId`, `epochId`, `iv`, `ciphertext`, `createdAt` | Cascades with channel, sender, device, and epoch; indexed by channel and time |
 | `ChatNotice` | `id`, `userId`, `channelId`, `actorId?`, `kind`, `message`, `read`, `createdAt` | Separate from `Notification`; cascades with receiver and channel, actor set null on delete |
 
-Migrations: `20261225120000_add_team_chat`, `20261225150000_add_chat_notices`.
+Migrations: `20261225120000_add_team_chat`, `20261225150000_add_chat_notices`, `20261226000000_add_chat_channel_image`.
 
 ## API surface
 
@@ -140,7 +145,9 @@ Migrations: `20261225120000_add_team_chat`, `20261225150000_add_chat_notices`.
 | `/events/:eventId/teams/:teamId/chat?deviceId=...` | GET | approved team member | Channel, approved roster, active device public keys, epochs newest first, caller device's envelopes, the latest page of ciphertext messages (default 25), and `nextCursor`; `404` if no channel |
 | `/events/:eventId/teams/:teamId/chat/messages?deviceId=...&before=<id>&limit=<1-50>` | GET | approved team member | Older ciphertext page strictly before the cursor message, returned chronologically with the next `nextCursor`; `400` for a cursor outside the channel |
 | `/events/:eventId/teams/:teamId/chat/epochs` | POST | approved team member | Body `{ deviceId, envelopes: [{ recipientDeviceId, iv, ciphertext }] }`; must cover every registered device of the approved team and include the creator device |
-| `/events/:eventId/teams/:teamId/chat/messages` | POST | approved team member | Body `{ deviceId, epochId, iv, ciphertext }`; epoch must be the channel's latest and the sender device must have an envelope for it; limited to 5 messages per second via `WithArcjetRouteRateLimit('1s', 5)` |
+| `/events/:eventId/teams/:teamId/chat` | PATCH | team leader | Body `{ name }`; renames the chat channel. Limited to 5 requests per second via `WithArcjetRouteRateLimit('1s', 5)`. |
+| `/events/:eventId/teams/:teamId/chat/messages` | POST | approved team member | Body `{ deviceId, epochId, iv, ciphertext }`; epoch must be the channel's latest and the sender device must have an envelope for it; limited to 5 messages per second via `WithArcjetRouteRateLimit('1s', 5)`. |
+| `/events/:eventId/teams/:teamId/chat/avatar` | POST | team leader | Multipart `image` field; uploads a chat avatar. Stored under `bucket/avatar/` and served at `/bucket/avatar/`. Limited to 5 requests per second via `WithArcjetRouteRateLimit('1s', 5)`. |
 
 Realtime events on the existing authenticated socket:
 

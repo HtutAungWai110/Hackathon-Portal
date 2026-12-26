@@ -1,4 +1,15 @@
-import { Body, Controller, Get, Param, Post, Query } from '@nestjs/common';
+import {
+  BadRequestException,
+  Body,
+  Controller,
+  Get,
+  Param,
+  Patch,
+  Post,
+  Query,
+  UploadedFile,
+  UseInterceptors,
+} from '@nestjs/common';
 import { CurrentUser } from '../auth/session/current-user.decorator.js';
 import type { PublicUser } from '../auth/session/public-user.js';
 import { ChatService } from './chat.service.js';
@@ -7,6 +18,8 @@ import { ChatStateQueryDto } from './dto/chat-state-query.dto.js';
 import { CreateChatEpochDto } from './dto/create-chat-epoch.dto.js';
 import { SendChatMessageDto } from './dto/send-chat-message.dto.js';
 import { WithArcjetRouteRateLimit } from '../arcjet-protection.guard.js';
+import { FileInterceptor } from '@nestjs/platform-express';
+import { avatarMulterOptions } from '../uploads/uploads.multer.js';
 
 /**
  * One encrypted chat channel per team. Every route is signed in and the
@@ -73,5 +86,36 @@ export class ChatController {
     @Body() body: SendChatMessageDto,
   ) {
     return this.chat.createMessage(eventId, teamId, user.id, body);
+  }
+
+  @Patch()
+  // Leader-only rename of the team's chat channel.
+  renameChannel(
+    @Param('eventId') eventId: string,
+    @Param('teamId') teamId: string,
+    @CurrentUser() user: PublicUser,
+    @Body('name') name: string,
+  ) {
+    return this.chat.renameChannel(eventId, teamId, user.id, name);
+  }
+
+  @Post('avatar')
+  // Leader-only avatar upload for the team's chat channel.
+  @UseInterceptors(FileInterceptor('image', avatarMulterOptions()))
+  uploadChannelAvatar(
+    @Param('eventId') eventId: string,
+    @Param('teamId') teamId: string,
+    @CurrentUser() user: PublicUser,
+    @UploadedFile() file: Express.Multer.File | undefined,
+  ) {
+    if (file === undefined) {
+      throw new BadRequestException('Attach an image.');
+    }
+    return this.chat.uploadChannelAvatar(
+      eventId,
+      teamId,
+      user.id,
+      file.filename,
+    );
   }
 }

@@ -8,6 +8,7 @@ import { Test } from '@nestjs/testing';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { NotificationsGateway } from '../notifications/notifications.gateway.js';
 import { PrismaService } from '../prisma/prisma.service.js';
+import { UploadsService } from '../uploads/uploads.service.js';
 import { ChatService } from './chat.service.js';
 
 type PrismaMock = {
@@ -21,6 +22,7 @@ type PrismaMock = {
     findUnique: ReturnType<typeof vi.fn>;
     findMany: ReturnType<typeof vi.fn>;
     create: ReturnType<typeof vi.fn>;
+    update: ReturnType<typeof vi.fn>;
   };
   chatNotice: {
     findFirst: ReturnType<typeof vi.fn>;
@@ -141,9 +143,11 @@ describe('ChatService', () => {
   let service: ChatService;
   let prisma: PrismaMock;
   let emitToUsers: ReturnType<typeof vi.fn>;
+  let uploads: { avatarPublicUrl: ReturnType<typeof vi.fn> };
 
   beforeEach(async () => {
     emitToUsers = vi.fn();
+    uploads = { avatarPublicUrl: vi.fn().mockReturnValue('http://localhost:3000/bucket/avatar/test.jpg') };
     prisma = {
       hackathonEvent: { findUnique: vi.fn() },
       team: { findFirst: vi.fn() },
@@ -152,6 +156,7 @@ describe('ChatService', () => {
         findUnique: vi.fn(),
         findMany: vi.fn(),
         create: vi.fn(),
+        update: vi.fn(),
       },
       chatNotice: {
         findFirst: vi.fn(),
@@ -183,6 +188,7 @@ describe('ChatService', () => {
         ChatService,
         { provide: PrismaService, useValue: prisma },
         { provide: NotificationsGateway, useValue: { emitToUsers } },
+        { provide: UploadsService, useValue: uploads },
       ],
     }).compile();
 
@@ -282,7 +288,13 @@ describe('ChatService', () => {
       ).resolves.toEqual(CHANNEL_ROW);
       expect(prisma.chatChannel.create).toHaveBeenCalledWith({
         data: { teamId: 'team_1', createdById: 'user_1' },
-        select: { id: true, teamId: true, createdAt: true },
+        select: {
+          id: true,
+          teamId: true,
+          name: true,
+          chatImage: true,
+          createdAt: true,
+        },
       });
       expect(prisma.chatNotice.create).toHaveBeenCalledTimes(1);
       expect(prisma.chatNotice.create).toHaveBeenCalledWith(

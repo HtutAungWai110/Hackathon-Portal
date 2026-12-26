@@ -9,6 +9,7 @@ import {
 import { Prisma } from '../generated/prisma/client.js';
 import { NotificationsGateway } from '../notifications/notifications.gateway.js';
 import { PrismaService } from '../prisma/prisma.service.js';
+import { UploadsService } from '../uploads/uploads.service.js';
 import type { CreateChatEpochDto } from './dto/create-chat-epoch.dto.js';
 import type { RegisterChatDeviceDto } from './dto/register-chat-device.dto.js';
 import type { SendChatMessageDto } from './dto/send-chat-message.dto.js';
@@ -21,6 +22,8 @@ const MAX_PAGE_SIZE = 50;
 const CHANNEL_SELECT = {
   id: true,
   teamId: true,
+  name: true,
+  chatImage: true,
   createdAt: true,
 } satisfies Prisma.ChatChannelSelect;
 
@@ -120,6 +123,8 @@ type ChannelSummaryRow = Prisma.ChatChannelGetPayload<{
 export type ChatChannelView = {
   id: string;
   teamId: string;
+  name: string | null;
+  chatImage: string | null;
   createdAt: Date;
 };
 
@@ -271,9 +276,17 @@ function nonBlank(value: string, message: string): string {
 function mapChannel(row: {
   id: string;
   teamId: string;
+  name: string | null;
+  chatImage: string | null;
   createdAt: Date;
 }): ChatChannelView {
-  return { id: row.id, teamId: row.teamId, createdAt: row.createdAt };
+  return {
+    id: row.id,
+    teamId: row.teamId,
+    name: row.name,
+    chatImage: row.chatImage,
+    createdAt: row.createdAt,
+  };
 }
 
 function mapEpoch(row: {
@@ -366,6 +379,7 @@ export class ChatService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly gateway: NotificationsGateway,
+    private readonly uploads: UploadsService,
   ) {}
 
   /** Register or refresh the caller's browser device public key. */
@@ -472,6 +486,51 @@ export class ChatService {
       }
       throw error;
     }
+  }
+
+  /**
+   * Rename the team's chat channel. Leader only.
+   */
+  async renameChannel(
+    eventId: string,
+    teamId: string,
+    userId: string,
+    name: string,
+  ): Promise<ChatChannelView> {
+    await this.requireTeam(eventId, teamId);
+    const channel = await this.requireChannel(teamId);
+    await this.requireLeader(eventId, teamId, userId);
+    const trimmed = name.trim();
+    if (trimmed.length === 0) {
+      throw new BadRequestException('Chat name cannot be empty.');
+    }
+    const updated = await this.prisma.chatChannel.update({
+      where: { id: channel.id },
+      data: { name: trimmed },
+      select: CHANNEL_SELECT,
+    });
+    return mapChannel(updated);
+  }
+
+  /**
+   * Upload an avatar image for the team's chat channel. Leader only.
+   */
+  async uploadChannelAvatar(
+    eventId: string,
+    teamId: string,
+    userId: string,
+    filename: string,
+  ): Promise<ChatChannelView> {
+    await this.requireTeam(eventId, teamId);
+    const channel = await this.requireChannel(teamId);
+    await this.requireLeader(eventId, teamId, userId);
+    const url = this.uploads.avatarPublicUrl(filename);
+    const updated = await this.prisma.chatChannel.update({
+      where: { id: channel.id },
+      data: { chatImage: url },
+      select: CHANNEL_SELECT,
+    });
+    return mapChannel(updated);
   }
 
   /**
@@ -913,6 +972,28 @@ export class ChatService {
       );
     }
     return { createdAt: membership.createdAt };
+  }
+
+  /** Only the team leader may rename the chat or upload its avatar. */
+  private async requireLeader(
+    eventId: string,
+    teamId: string,
+    userId: string,
+  ): Promise<void> {
+    const membership = await this.prisma.teamMember.findUnique({
+      where: { eventId_userId: { eventId, userId } },
+      select: { teamId: true, role: true, status: true },
+    });
+    if (
+      membership === null ||
+      membership.teamId !== teamId ||
+      membership.role !== 'LEADER' ||
+      membership.status !== 'APPROVED'
+    ) {
+      throw new ForbiddenException(
+        'Only the team leader can rename the chat or upload its avatar.',
+      );
+    }
   }
 
   private async requireChannel(teamId: string): Promise<ChatChannelView> {

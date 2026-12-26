@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
-import { LockIcon, XIcon } from 'lucide-react';
+import { EditIcon, LockIcon, XIcon } from 'lucide-react';
 import { UserAvatar } from '../../components/UserAvatar';
 import { ChatComposer } from './ChatComposer';
+import { ChatEditDialog } from './ChatEditDialog';
 import { ChatMessageRow } from './ChatMessageRow';
 import {
   isAfterMarker,
@@ -11,6 +12,8 @@ import {
 } from './chat-cache';
 import { presenceLabel, useChatPresence } from './chat-presence';
 import { chatErrorMessage, useTeamChat } from './use-chat';
+import { renameChatChannel, uploadChatAvatar } from './chat-api';
+import { pushMessage } from '../messages/message-store';
 
 type ChatConversationProps = {
   titleId: string;
@@ -58,6 +61,51 @@ export function ChatConversation({
   const [nextGhostSeq, setNextGhostSeq] = useState(1);
   const initialScrollRef = useRef(false);
   const session = sessionQuery.data;
+
+  const [editOpen, setEditOpen] = useState(false);
+
+  const channelName = session?.state.channel.name ?? teamName;
+  const channelImage = session?.state.channel.chatImage;
+
+  const channelInitials = channelName
+    .split(' ')
+    .map((word) => word.charAt(0).toUpperCase())
+    .slice(0, 2)
+    .join('');
+
+  async function handleSave(
+    name: string,
+    file: File | null,
+  ): Promise<void> {
+    if (userId === null) {
+      return;
+    }
+    const updates: Array<Promise<unknown>> = [];
+    const trimmed = name.trim();
+    if (trimmed.length > 0 && trimmed !== channelName) {
+      updates.push(renameChatChannel(eventId, teamId, trimmed));
+    }
+    if (file !== null) {
+      updates.push(uploadChatAvatar(eventId, teamId, file));
+    }
+    if (updates.length > 0) {
+      try {
+        await Promise.all(updates);
+        pushMessage({
+          tone: 'success',
+          title: 'Chat updated',
+          body: 'Channel name and avatar saved.',
+        });
+      } catch (error) {
+        pushMessage({
+          tone: 'error',
+          title: 'Could not update chat',
+          body: chatErrorMessage(error),
+        });
+      }
+    }
+    setEditOpen(false);
+  }
   const pages = messagesQuery.data?.pages ?? [];
   const byId = new Map<string, DecryptedChatMessage>();
   for (const page of pages.slice().reverse()) {
@@ -249,10 +297,25 @@ export function ChatConversation({
     <div className="chat-dialog__panel">
       <header className="chat-dialog__header">
         <div className="chat-dialog__heading">
-          <p className="chat-dialog__eyebrow">Team chat</p>
-          <h2 className="chat-dialog__title" id={titleId}>
-            {teamName}
-          </h2>
+          <div className="chat-dialog__avatar">
+            {channelImage !== null ? (
+              <img
+                src={channelImage}
+                alt=""
+                className="chat-dialog__avatar-image"
+              />
+            ) : (
+              <span className="chat-dialog__avatar-initials">
+                {channelInitials}
+              </span>
+            )}
+          </div>
+          <div className="chat-dialog__title-wrap">
+            <p className="chat-dialog__eyebrow">Team chat</p>
+            <h2 className="chat-dialog__title" id={titleId}>
+              {channelName}
+            </h2>
+          </div>
           <div className="chat-dialog__meta">
             <span className="chat-dialog__pill">
               <LockIcon aria-hidden="true" />
@@ -278,15 +341,36 @@ export function ChatConversation({
           </div>
         </div>
 
-        <button
-          className="chat-dialog__close"
-          type="button"
-          aria-label="Close team chat"
-          onClick={onClose}
-        >
-          <XIcon aria-hidden="true" />
-        </button>
+        <div className="chat-dialog__actions">
+          {canWrite ? (
+            <button
+              className="chat-dialog__edit"
+              type="button"
+              aria-label="Edit chat name and avatar"
+              onClick={() => setEditOpen(true)}
+            >
+              <EditIcon aria-hidden="true" />
+            </button>
+          ) : null}
+          <button
+            className="chat-dialog__close"
+            type="button"
+            aria-label="Close team chat"
+            onClick={onClose}
+          >
+            <XIcon aria-hidden="true" />
+          </button>
+        </div>
       </header>
+
+      {editOpen && canWrite ? (
+        <ChatEditDialog
+          open={editOpen}
+          onClose={() => setEditOpen(false)}
+          initialName={channelName}
+          onSave={handleSave}
+        />
+      ) : null}
 
       {session !== undefined ? (
         <ul className="chat-roster" aria-label="Team members and presence">
