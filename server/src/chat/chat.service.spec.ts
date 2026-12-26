@@ -538,6 +538,7 @@ describe('ChatService', () => {
           where: {
             channelId: 'chat_1',
             createdAt: { gte: new Date('2026-12-25T09:00:00.000Z') },
+            epochId: { in: ['epoch_1'] },
           },
           orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
           take: 26,
@@ -620,6 +621,9 @@ describe('ChatService', () => {
         id: 'device_1',
         userId: 'user_1',
       });
+      prisma.chatKeyEnvelope.findMany.mockResolvedValue([
+        { epochId: 'epoch_1' },
+      ]);
     });
 
     it('returns a chronological page and the cursor for older messages', async () => {
@@ -647,6 +651,7 @@ describe('ChatService', () => {
         where: {
           channelId: 'chat_1',
           createdAt: { gte: joinedAt },
+          epochId: { in: ['epoch_1'] },
         },
         orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
         take: 3,
@@ -682,6 +687,7 @@ describe('ChatService', () => {
         where: {
           channelId: 'chat_1',
           createdAt: { gte: joinedAt },
+          epochId: { in: ['epoch_1'] },
           OR: [
             { createdAt: { lt: middleAt } },
             { createdAt: middleAt, id: { lt: 'message_2' } },

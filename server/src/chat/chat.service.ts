@@ -633,7 +633,15 @@ export class ChatService {
 
     const memberRows = await this.approvedMembers(teamId);
     const memberIds = memberRows.map((row) => row.userId);
-    const [devices, epochs, envelopes, page] = await Promise.all([
+    const envelopes = await this.prisma.chatKeyEnvelope.findMany({
+      where: {
+        recipientDeviceId: deviceId,
+        epoch: { channelId: channel.id },
+      },
+      orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+      select: ENVELOPE_SELECT,
+    });
+    const [devices, epochs, page] = await Promise.all([
       this.prisma.chatDevice.findMany({
         where: { userId: { in: memberIds } },
         orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
@@ -644,15 +652,13 @@ export class ChatService {
         orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
         select: EPOCH_SELECT,
       }),
-      this.prisma.chatKeyEnvelope.findMany({
-        where: {
-          recipientDeviceId: deviceId,
-          epoch: { channelId: channel.id },
-        },
-        orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
-        select: ENVELOPE_SELECT,
-      }),
-      this.loadMessagePage(channel.id, null, DEFAULT_PAGE_SIZE, joinedAt),
+      this.loadMessagePage(
+        channel.id,
+        null,
+        DEFAULT_PAGE_SIZE,
+        joinedAt,
+        envelopes.map((envelope) => envelope.epochId),
+      ),
     ]);
 
     return {
@@ -691,11 +697,20 @@ export class ChatService {
     const channel = await this.requireChannel(teamId);
     const deviceId = nonBlank(rawDeviceId, 'A chat device id is required.');
     await this.requireDeviceOwner(userId, deviceId);
+    // Only page messages from epochs this device can decrypt.
+    const envelopes = await this.prisma.chatKeyEnvelope.findMany({
+      where: {
+        recipientDeviceId: deviceId,
+        epoch: { channelId: channel.id },
+      },
+      select: { epochId: true },
+    });
     return this.loadMessagePage(
       channel.id,
       before ?? null,
       limit ?? DEFAULT_PAGE_SIZE,
       joinedAt,
+      envelopes.map((envelope) => envelope.epochId),
     );
   }
 
@@ -940,6 +955,7 @@ export class ChatService {
     before: string | null,
     limit: number,
     joinedAt?: Date,
+    epochIds?: string[],
   ): Promise<ChatMessagesPage> {
     const pageSize = Math.min(Math.max(limit, 1), MAX_PAGE_SIZE);
     let olderThan: { createdAt: Date; id: string } | null = null;
@@ -963,6 +979,9 @@ export class ChatService {
         ...(joinedAt === null || joinedAt === undefined
           ? {}
           : { createdAt: { gte: joinedAt } }),
+        ...(epochIds === undefined || epochIds.length === 0
+          ? {}
+          : { epochId: { in: epochIds } }),
         ...(olderThan === null
           ? {}
           : {

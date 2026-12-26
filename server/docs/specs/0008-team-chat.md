@@ -69,11 +69,13 @@ are enough for a group-key protocol, so no new client dependency is required.
   per-route rate limit of 5 messages per second (`WithArcjetRouteRateLimit('1s', 5)`), applied
   on top of the global window, so an active conversation can keep sending while staying bounded.
 - **Message history starts at join time**: both `GET /chat/state` (via `getState`) and
-  `GET /chat/messages` (via `listMessages`) filter ciphertext to messages created at or after
-  the caller's `TeamMember.createdAt` (when they joined the team). A member who joins a team
-  that already has history never sees "Key is required" bubbles for messages sent before they
-  joined — those messages simply aren't returned. Older epochs and envelopes remain in the
-  database untouched; they just aren't paginated to members who can't decrypt them.
+  `GET /chat/messages` (via `listMessages`) filter ciphertext two ways:
+  1. Only messages created at or after the caller's `TeamMember.createdAt` (join time) are
+     returned, so a member who joins a team with existing history never sees pre-join messages.
+  2. Only messages from epochs the caller's device has a key envelope for are returned, so a
+     new device never sees "Encrypted with a key from before this device joined" bubbles for
+     messages under epochs it cannot decrypt. Older epochs and envelopes remain in the database
+     untouched; they simply aren't paginated to members who can't decrypt them.
 - **Chat inbox and notices**: chat-only notices live in `ChatNotice`, separate from the normal
   `Notification` inbox and its localStorage keys. Opening a channel creates `CHANNEL_CREATED`
   notices for the other approved members. Accepting a join request for a team that already has a
