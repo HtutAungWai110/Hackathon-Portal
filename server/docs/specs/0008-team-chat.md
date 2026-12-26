@@ -64,6 +64,10 @@ are enough for a group-key protocol, so no new client dependency is required.
   timer is cleared on disconnect and module destroy. Chat messages and epochs are emitted through
   the same gateway to the `user:<id>` rooms of the current approved members, and the SPA shares
   one socket between notifications and chat.
+- **Rate limiting**: all application routes share the global Arcjet fixed window of 100 requests
+  per 60 seconds. `POST /events/:eventId/teams/:teamId/chat/messages` additionally carries a
+  per-route rate limit of 5 messages per second (`WithArcjetRouteRateLimit('1s', 5)`), applied
+  on top of the global window, so an active conversation can keep sending while staying bounded.
 - **Chat inbox and notices**: chat-only notices live in `ChatNotice`, separate from the normal
   `Notification` inbox and its localStorage keys. Opening a channel creates `CHANNEL_CREATED`
   notices for the other approved members. Accepting a join request for a team that already has a
@@ -128,7 +132,7 @@ Migrations: `20261225120000_add_team_chat`, `20261225150000_add_chat_notices`.
 | `/events/:eventId/teams/:teamId/chat?deviceId=...` | GET | approved team member | Channel, approved roster, active device public keys, epochs newest first, caller device's envelopes, the latest page of ciphertext messages (default 25), and `nextCursor`; `404` if no channel |
 | `/events/:eventId/teams/:teamId/chat/messages?deviceId=...&before=<id>&limit=<1-50>` | GET | approved team member | Older ciphertext page strictly before the cursor message, returned chronologically with the next `nextCursor`; `400` for a cursor outside the channel |
 | `/events/:eventId/teams/:teamId/chat/epochs` | POST | approved team member | Body `{ deviceId, envelopes: [{ recipientDeviceId, iv, ciphertext }] }`; must cover every registered device of the approved team and include the creator device |
-| `/events/:eventId/teams/:teamId/chat/messages` | POST | approved team member | Body `{ deviceId, epochId, iv, ciphertext }`; epoch must be the channel's latest and the sender device must have an envelope for it |
+| `/events/:eventId/teams/:teamId/chat/messages` | POST | approved team member | Body `{ deviceId, epochId, iv, ciphertext }`; epoch must be the channel's latest and the sender device must have an envelope for it; limited to 5 messages per second via `WithArcjetRouteRateLimit('1s', 5)` |
 
 Realtime events on the existing authenticated socket:
 

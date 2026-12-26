@@ -6,6 +6,7 @@ import { ChatMessagesQueryDto } from './dto/chat-messages-query.dto.js';
 import { ChatStateQueryDto } from './dto/chat-state-query.dto.js';
 import { CreateChatEpochDto } from './dto/create-chat-epoch.dto.js';
 import { SendChatMessageDto } from './dto/send-chat-message.dto.js';
+import { WithArcjetRouteRateLimit } from '../arcjet-protection.guard.js';
 
 /**
  * One encrypted chat channel per team. Every route is signed in and the
@@ -62,6 +63,9 @@ export class ChatController {
   }
 
   @Post('messages')
+  // Chat messages get their own rate limit: 5 messages per second per
+  // connection, tracked separately from the general 100 requests per minute.
+  @WithArcjetRouteRateLimit('1s', 5)
   createMessage(
     @Param('eventId') eventId: string,
     @Param('teamId') teamId: string,

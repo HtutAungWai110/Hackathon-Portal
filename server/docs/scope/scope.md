@@ -26,7 +26,7 @@ NestJS 12 on Node 24, ESM, strict TypeScript, Vitest, lint, and format, with one
 Code in `src/`
 
 ### B. Arcjet protection · existing
-Global guard that applies Shield, bot detection, and a 100 requests per 60 seconds fixed window to every application route.
+Global guard that applies Shield, bot detection, and a 100 requests per 60 seconds fixed window to every application route. Handlers can opt into their own rate limit with `WithArcjetRouteRateLimit`; chat message sending is limited to 5 messages per second.
 **Done when:** a denied request returns the Arcjet error and an allowed one reaches the handler.
 Code in `src/arcjet-protection.guard.ts`
 
