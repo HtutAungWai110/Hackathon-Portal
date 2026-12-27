@@ -12,6 +12,7 @@ import {
   type DecryptedChatMessage,
 } from './chat-cache';
 import { presenceLabel, useChatPresence } from './chat-presence';
+import type { ChatGif, OutgoingChatMessage } from './chat-payload';
 import { chatErrorMessage, useTeamChat } from './use-chat';
 import { uploadChatAvatar } from './chat-api';
 import { pushMessage } from '../messages/message-store';
@@ -58,12 +59,14 @@ export function ChatConversation({
   const [ghostMessages, setGhostMessages] = useState<{
     id: string;
     text: string;
+    gif: ChatGif | null;
   }[]>([]);
-  const [nextGhostSeq, setNextGhostSeq] = useState(1);
+  const ghostSeqRef = useRef(1);
   const initialScrollRef = useRef(false);
   const session = sessionQuery.data;
 
   const [editOpen, setEditOpen] = useState(false);
+  const [savingAvatar, setSavingAvatar] = useState(false);
 
   const channelImage = session?.state.channel.chatImage ?? null;
   const isLeader =
@@ -86,10 +89,14 @@ export function ChatConversation({
     return fromWords.toUpperCase();
   })();
   async function handleSave(file: File | null): Promise<void> {
+    if (savingAvatar) {
+      return;
+    }
     if (userId === null || file === null) {
       setEditOpen(false);
       return;
     }
+    setSavingAvatar(true);
     try {
       await uploadChatAvatar(eventId, teamId, file);
       await sessionQuery.refetch();
@@ -104,8 +111,10 @@ export function ChatConversation({
         title: 'Could not update chat avatar',
         body: chatErrorMessage(error),
       });
+    } finally {
+      setSavingAvatar(false);
+      setEditOpen(false);
     }
-    setEditOpen(false);
   }
   const pages = messagesQuery.data?.pages ?? [];
   const byId = new Map<string, DecryptedChatMessage>();
@@ -143,14 +152,15 @@ export function ChatConversation({
       sessionQuery.isPending ||
       (session !== undefined && messagesQuery.isPending));
 
-  // Ghosts whose text already arrived as a real server message are hidden so
-  // they aren't shown twice. Derived during render; React Compiler memoizes.
+  // Ghosts whose payload already arrived as a real server message are hidden
+  // so they aren't shown twice. Derived during render; React Compiler memoizes.
   const activeGhosts = ghostMessages.filter((ghost) => {
     const matched = messages.some(
       (item) =>
         item.message.senderId === userId &&
-        item.text !== null &&
-        item.text === ghost.text
+        (ghost.gif !== null
+          ? item.gif?.id === ghost.gif.id
+          : item.gif === null && item.text !== null && item.text === ghost.text)
     );
     return !matched;
   });
@@ -253,14 +263,22 @@ export function ChatConversation({
     }
   }
 
-  function handleGhostSend(text: string): void {
-    const ghostId = `ghost-${nextGhostSeq}`;
-    setNextGhostSeq((seq) => seq + 1);
-    setGhostMessages((prev) => [...prev, { id: ghostId, text }]);
+  function handleGhostSend(message: OutgoingChatMessage): string {
+    const ghostId = `ghost-${ghostSeqRef.current}`;
+    ghostSeqRef.current += 1;
+    setGhostMessages((prev) => [
+      ...prev,
+      {
+        id: ghostId,
+        text: message.kind === 'gif' ? 'GIF' : message.text,
+        gif: message.kind === 'gif' ? message.gif : null,
+      },
+    ]);
+    return ghostId;
   }
 
-  function handleGhostRemove(text: string): void {
-    setGhostMessages((prev) => prev.filter((g) => g.text !== text));
+  function handleGhostRemove(ghostId: string): void {
+    setGhostMessages((prev) => prev.filter((ghost) => ghost.id !== ghostId));
   }
 
   const deviceId = deviceQuery.data?.id ?? null;
@@ -291,6 +309,7 @@ export function ChatConversation({
       },
     },
     text: ghost.text,
+    gif: ghost.gif,
     decryptionFailed: false,
   }));
 
@@ -368,6 +387,7 @@ export function ChatConversation({
       {editOpen && isLeader ? (
         <ChatEditDialog
           open={editOpen}
+          saving={savingAvatar}
           onClose={() => setEditOpen(false)}
           onSave={handleSave}
           teamName={teamName}

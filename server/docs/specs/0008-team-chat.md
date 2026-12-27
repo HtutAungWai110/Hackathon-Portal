@@ -64,6 +64,20 @@ are enough for a group-key protocol, so no new client dependency is required.
   timer is cleared on disconnect and module destroy. Chat messages and epochs are emitted through
   the same gateway to the `user:<id>` rooms of the current approved members, and the SPA shares
   one socket between notifications and chat.
+- **GIF messages**: the composer has a GIPHY picker using `@giphy/js-fetch-api` with
+  `VITE_GIPHY_API_KEY`, `pg-13` rating, and a “Powered by GIPHY” attribution. Selecting a GIF
+  encrypts a `chat-gif:v1:` prefixed JSON descriptor (GIPHY id, media URL, dimensions, title)
+  through the same AES-256-GCM message path; no server schema or route changes are needed.
+  Decrypted GIF descriptors are validated before rendering: only HTTPS URLs on
+  `media*.giphy.com/media/...` are accepted, images load lazily with `referrerPolicy="no-referrer"`,
+  and inbox previews/toasts show `GIF`. GIF search and media loading happen directly between the
+  browser and GIPHY; the API never sees the search query or chosen GIF. The picker loads the
+  next page automatically from a sentinel observed inside the scrollable grid and only shows a
+  loading/retry status at the end.
+- **Emoji**: the composer has a searchable, category-tabbed emoji panel that inserts Unicode
+  emoji at the textarea cursor. Emoji travel as UTF-8 inside the encrypted message text; known
+  `:shortcode:` tokens are decoded on send and when decrypting messages/reading cached
+  transcripts, with unknown tokens left untouched. No server payload change is required.
 - **Rate limiting**: all application routes share the global Arcjet fixed window of 100 requests
   per 60 seconds. `POST /events/:eventId/teams/:teamId/chat/messages` additionally carries a
   per-route rate limit of 5 messages per second (`WithArcjetRouteRateLimit('1s', 5)`), applied
@@ -90,7 +104,7 @@ are enough for a group-key protocol, so no new client dependency is required.
   `chat:noticeRead`.
 - **Chat icon and popup windows**: the nav chat icon sits beside the notification bell and lists
   approved team chats with the latest message preview, unread count, and chat notices. A chat opens
-  in a floating popup (default 420×560, which is also its minimum size) that can be dragged,
+  in a floating popup (default 840×560, capped to the viewport and also its minimum size) that can be dragged,
   resized, focused, and closed; a notice click marks it read and opens the popup at that default
   size. The chat list shows the latest unread message, or `4+ new messages` when four or more are
   waiting. Popups belong to the signed in account and are cleared when that account signs out or

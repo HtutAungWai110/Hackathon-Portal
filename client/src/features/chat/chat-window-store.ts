@@ -1,6 +1,6 @@
 import { create } from 'zustand';
 
-export const CHAT_WINDOW_DEFAULT_WIDTH = 420;
+export const CHAT_WINDOW_DEFAULT_WIDTH = 840;
 export const CHAT_WINDOW_DEFAULT_HEIGHT = 560;
 const VIEWPORT_MARGIN = 8;
 const CASCADE_STEP = 26;

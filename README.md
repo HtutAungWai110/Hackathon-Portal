@@ -92,7 +92,7 @@ only genuinely shared pieces move up to `components/` or `lib/`.
 | `features/profile/` | The signed in account screen: identity card, avatar upload using the shared crop dialog, and display-name form |
 | `features/hackathon/` | Public calendar and cards, the event page, the image lightbox, description rendering, the Register action with its application form, the team board with create/edit, join requests and leader decisions, and the `Your application` page that shows the organiser's decision |
 | `features/admin/` | Dashboard, create and edit forms, sponsor picker, image and background fields, the event ledger, the applications drawer, the registrations page with status filtering and applicant avatars, and the themed accept/reject confirm dialog |
-| `features/chat/` | Browser device keys and Web Crypto helpers, IndexedDB key storage, the nav chat inbox (separate from notifications), draggable and resizable floating chat windows, localStorage transcript/read cache, member presence roster and green online dots, cursor paginated and infinite-scroll encrypted transcript, composer, chat avatar with team-name initials fallback, leader-only avatar upload, and leader/member chat actions |
+| `features/chat/` | Browser device keys and Web Crypto helpers, IndexedDB key storage, the nav chat inbox (separate from notifications), draggable and resizable floating chat windows, localStorage transcript/read cache, member presence roster and green online dots, cursor paginated and infinite-scroll encrypted transcript, composer with a searchable emoji panel, `:shortcode:` emoji decoding, and a scroll-loading GIPHY GIF picker with encrypted GIF messages, chat avatar with team-name initials fallback, leader-only avatar upload, and leader/member chat actions |
 | `features/messages/` | The global message store (action receipts plus incoming chat message toasts), its 0.5-second FIFO queue, and the animated stack |
 | `features/notifications/` | The unread inbox API, the bell panel (rendered in a portal so the page cannot clip or paint over it), the queued arrival toaster, the read marks, and the realtime notification socket hooks |
 | `lib/` | `apiFetch` (Bearer token plus one refresh on `401`), session API, Better Auth client, query client, error mapping, description parser, date formatting, validation rules, shared realtime socket, delayed toast queue, and bundled alert sounds |
@@ -263,7 +263,11 @@ failure is logged without undoing the approval.
 
 A team's chat is created by its leader while the event is `PUBLISHED`; the unique `ChatChannel.teamId`
 enforces one channel per team, and there are no direct messages or direct channels. Approved team
-members encrypt messages in the browser with an AES-256-GCM group key. Each epoch's key is wrapped
+members encrypt messages in the browser with an AES-256-GCM group key; GIF messages from the GIPHY
+picker are encrypted the same way as a prefixed JSON descriptor (GIPHY id, media URL, dimensions,
+title), and emoji are sent as Unicode inside the encrypted text; typed `:shortcode:` tokens in the
+curated emoji set are decoded when sending and after decryption, so the server still stores only
+ciphertext. Each epoch's key is wrapped
 once per registered browser device using ECDH P-256 + HKDF-SHA256 + AES-256-GCM, and the API stores
 only public device keys, wrapped keys, IVs, and ciphertext. A new device that lacks the latest
 epoch's key publishes a fresh epoch for every approved device so it can join the conversation
@@ -335,6 +339,7 @@ Both packages ship a `.env.example` with comments. The ones that change behavior
 | `CLIENT_URL` | server | Allowed CORS origins, comma separated |
 | `ARCJET_KEY`, `ARCJET_MODE` | server | Bot and abuse protection |
 | `VITE_API_URL` | client | API base URL, default `http://localhost:3000` |
+| `VITE_GIPHY_API_KEY` | client | GIPHY API key for the chat GIF picker; bundled into the SPA |
 
 Google sign in is not verified end to end. Without Redis the API still boots and signup still
 works, but no mail leaves and the reason is logged.

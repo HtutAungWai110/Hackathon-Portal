@@ -1,15 +1,31 @@
+import { useRef, useState } from 'react';
 import { useForm } from 'react-hook-form';
-import type { KeyboardEvent } from 'react';
-import { SendIcon } from 'lucide-react';
+import type { KeyboardEvent, SyntheticEvent } from 'react';
+import {
+  ClapperboardIcon,
+  SendIcon,
+  SmilePlusIcon,
+} from 'lucide-react';
+import {
+  Popover,
+  PopoverContent,
+  PopoverTrigger,
+} from '../../components/ui/popover';
 import { TextAreaField } from '../../components/TextAreaField';
+import { ChatEmojiPicker } from './ChatEmojiPicker';
+import { ChatGifPicker } from './ChatGifPicker';
+import { decodeEmojiShortcodes } from './chat-emoji';
+import type { ChatGif, OutgoingChatMessage } from './chat-payload';
+
+const MAX_MESSAGE_LENGTH = 2_000;
 
 type ChatComposerProps = {
   error: string | null;
-  onSend: (text: string) => Promise<unknown>;
+  onSend: (message: OutgoingChatMessage) => Promise<unknown>;
   /** Tells the conversation to render an optimistic ghost message right away. */
-  onGhostSend?: (text: string) => void;
+  onGhostSend?: (message: OutgoingChatMessage) => string;
   /** Tells the conversation to remove a ghost when the send fails. */
-  onGhostRemove?: (text: string) => void;
+  onGhostRemove?: (ghostId: string) => void;
 };
 
 type ComposerValues = {
@@ -28,18 +44,30 @@ export function ChatComposer({
   onGhostRemove,
 }: ChatComposerProps) {
   const form = useForm<ComposerValues>({ defaultValues: { text: '' } });
+  const [gifOpen, setGifOpen] = useState(false);
+  const [emojiOpen, setEmojiOpen] = useState(false);
+  const selectionRef = useRef<{ start: number; end: number } | null>(null);
+
+  async function sendWithGhost(message: OutgoingChatMessage): Promise<boolean> {
+    const ghostId = onGhostSend?.(message) ?? null;
+    try {
+      await onSend(message);
+      return true;
+    } catch {
+      if (ghostId !== null) {
+        onGhostRemove?.(ghostId);
+      }
+      return false;
+    }
+  }
 
   async function submit(values: ComposerValues) {
-    const text = values.text.trim();
+    const text = decodeEmojiShortcodes(values.text.trim());
     if (text.length === 0) {
       return;
     }
-    // Show the ghost message immediately so the conversation feels instant,
-    // like Messenger and Telegram. The real message replaces it when it comes
-    // back from the server.
-    onGhostSend?.(text);
-    try {
-      await onSend(text);
+    const sent = await sendWithGhost({ kind: 'text', text });
+    if (sent) {
       // `setValue` clears both the tracked value and the textarea while keeping
       // the field registered (unlike `reset()` which unregisters the field).
       form.setValue('text', '', {
@@ -47,11 +75,40 @@ export function ChatComposer({
         shouldTouch: false,
         shouldValidate: false,
       });
-    } catch {
-      // Keep the draft so the sender can retry; the alert and toast explain why.
-      // Remove the optimistic ghost so it doesn't linger after a failed send.
-      onGhostRemove?.(text);
     }
+  }
+
+  function handleGifSelect(gif: ChatGif): void {
+    setGifOpen(false);
+    void sendWithGhost({ kind: 'gif', gif });
+  }
+
+  function trackSelection(event: SyntheticEvent<HTMLTextAreaElement>): void {
+    const { selectionStart, selectionEnd } = event.currentTarget;
+    selectionRef.current = { start: selectionStart, end: selectionEnd };
+  }
+
+  function handleEmojiPick(emoji: string): void {
+    const current = form.getValues('text');
+    const selection = selectionRef.current;
+    const start = Math.min(
+      selection?.start ?? current.length,
+      current.length,
+    );
+    const end = Math.min(selection?.end ?? current.length, current.length);
+    const next = `${current.slice(0, start)}${emoji}${current.slice(end)}`;
+    if (next.length > MAX_MESSAGE_LENGTH) {
+      return;
+    }
+    const caret = start + emoji.length;
+    form.setValue('text', next, {
+      shouldDirty: true,
+      shouldValidate: true,
+    });
+    // Leave the panel open so several emoji can be inserted in a row. The
+    // textarea loses focus while the popover is open, so the next pick uses
+    // this updated cursor position instead of reading the DOM selection.
+    selectionRef.current = { start: caret, end: caret };
   }
 
   function handleKeyDown(event: KeyboardEvent<HTMLTextAreaElement>) {
@@ -76,7 +133,7 @@ export function ChatComposer({
         hint="Encrypted on this device before sending. Enter sends, Shift+Enter adds a line."
         error={form.formState.errors.text?.message}
         rows={2}
-        maxLength={2_000}
+        maxLength={MAX_MESSAGE_LENGTH}
         placeholder="Write to your team…"
         autoFocus
         {...form.register('text', {
@@ -84,11 +141,12 @@ export function ChatComposer({
           validate: (value) =>
             value.trim().length > 0 || 'Write a message first.',
           maxLength: {
-            value: 2_000,
+            value: MAX_MESSAGE_LENGTH,
             message: 'Keep it under 2,000 characters.',
           },
         })}
         onKeyDown={handleKeyDown}
+        onSelect={trackSelection}
       />
 
       {error !== null ? (
@@ -99,13 +157,59 @@ export function ChatComposer({
 
       <div className="chat-composer__actions">
         <span className="chat-composer__note">Up to 2,000 characters</span>
-        <button
-          className="button button--primary chat-composer__send"
-          type="submit"
-        >
-          <SendIcon aria-hidden="true" />
-          Send
-        </button>
+        <div className="chat-composer__buttons">
+          <Popover open={emojiOpen} onOpenChange={setEmojiOpen}>
+            <PopoverTrigger asChild>
+              <button
+                className="button button--quiet chat-composer__emoji"
+                type="button"
+                aria-label="Insert emoji"
+              >
+                <SmilePlusIcon aria-hidden="true" />
+                Emoji
+              </button>
+            </PopoverTrigger>
+            <PopoverContent
+              align="end"
+              side="top"
+              sideOffset={8}
+              collisionPadding={12}
+              className="chat-emoji-popover"
+              style={{ width: 'min(340px, calc(100vw - 24px))' }}
+            >
+              <ChatEmojiPicker onPick={handleEmojiPick} />
+            </PopoverContent>
+          </Popover>
+          <Popover open={gifOpen} onOpenChange={setGifOpen}>
+            <PopoverTrigger asChild>
+              <button
+                className="button button--quiet chat-composer__gif"
+                type="button"
+                aria-label="Send a GIF"
+              >
+                <ClapperboardIcon aria-hidden="true" />
+                GIF
+              </button>
+            </PopoverTrigger>
+            <PopoverContent
+              align="end"
+              side="top"
+              sideOffset={8}
+              collisionPadding={12}
+              className="chat-gif-popover"
+              style={{ width: 'min(360px, calc(100vw - 24px))' }}
+            >
+              <ChatGifPicker onSelect={handleGifSelect} />
+            </PopoverContent>
+          </Popover>
+          <button
+            className="button button--primary chat-composer__send"
+            type="submit"
+          >
+            <SendIcon aria-hidden="true" />
+            Send
+          </button>
+        </div>
       </div>
     </form>
   );

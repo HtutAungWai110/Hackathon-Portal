@@ -12,6 +12,7 @@ import './chat.css';
 
 type ChatEditDialogProps = {
   open: boolean;
+  saving: boolean;
   onClose: () => void;
   onSave: (avatarFile: File | null) => void;
   teamName: string;
@@ -26,6 +27,7 @@ type ChatEditDialogProps = {
  */
 export function ChatEditDialog({
   open,
+  saving,
   onClose,
   onSave,
   teamName,
@@ -84,7 +86,16 @@ export function ChatEditDialog({
 
   function handleSave(event: React.FormEvent): void {
     event.preventDefault();
+    if (saving) {
+      return;
+    }
     onSave(avatarFile);
+  }
+
+  function requestClose(): void {
+    if (!saving) {
+      onClose();
+    }
   }
 
   const shownImage = previewUrl ?? (image === null ? null : apiAssetUrl(image));
@@ -99,13 +110,18 @@ export function ChatEditDialog({
         aria-modal="true"
         aria-label="Edit chat avatar"
       >
-        <div className="chat-edit-dialog__overlay" onClick={onClose} />
-        <form className="chat-edit-dialog__panel" onSubmit={handleSave}>
+        <div className="chat-edit-dialog__overlay" onClick={requestClose} />
+        <form
+          className="chat-edit-dialog__panel"
+          aria-busy={saving}
+          onSubmit={handleSave}
+        >
           <button
             className="chat-edit-dialog__close"
             type="button"
             aria-label="Close edit dialog"
-            onClick={onClose}
+            disabled={saving}
+            onClick={requestClose}
           >
             <XIcon aria-hidden="true" />
           </button>
@@ -135,12 +151,14 @@ export function ChatEditDialog({
                 type="file"
                 accept={AVATAR_ACCEPT}
                 tabIndex={-1}
+                disabled={saving}
                 onChange={handleAvatarChange}
               />
 
               <button
                 className="chat-edit-avatar__edit"
                 type="button"
+                disabled={saving}
                 aria-label={buttonLabel}
                 title={buttonLabel}
                 onClick={() => inputRef.current?.click()}
@@ -164,16 +182,17 @@ export function ChatEditDialog({
             <button
               className="button button--quiet"
               type="button"
-              onClick={onClose}
+              disabled={saving}
+              onClick={requestClose}
             >
               Cancel
             </button>
             <button
               className="button button--primary"
               type="submit"
-              disabled={avatarFile === null}
+              disabled={avatarFile === null || saving}
             >
-              Save
+              {saving ? 'Saving...' : 'Save'}
             </button>
           </div>
 

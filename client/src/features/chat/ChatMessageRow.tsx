@@ -30,11 +30,16 @@ export function ChatMessageRow({
   senderOnline,
   isSending = false,
 }: ChatMessageRowProps) {
-  const { message, text, decryptionFailed } = item;
+  const { message, text, gif, decryptionFailed } = item;
   const lockedCopy = decryptionFailed
     ? 'This message could not be decrypted on this device.'
     : 'Encrypted with a key from before this device joined.';
   const sending = isOwn && isSending;
+  const bubbleClass = sending
+    ? 'chat-message__bubble chat-message__bubble--sending'
+    : decryptionFailed
+      ? 'chat-message__bubble chat-message__bubble--locked'
+      : 'chat-message__bubble';
 
   return (
     <li
@@ -69,16 +74,21 @@ export function ChatMessageRow({
             {messageTime(message.createdAt)}
           </time>
         </p>
-        {text !== null ? (
-          <p
-            className={
-              sending
-                ? 'chat-message__bubble chat-message__bubble--sending'
-                : decryptionFailed
-                ? 'chat-message__bubble chat-message__bubble--locked'
-                : 'chat-message__bubble'
-            }
-          >
+        {gif !== null ? (
+          <div className={`${bubbleClass} chat-message__bubble--gif`}>
+            <img
+              className="chat-message__gif"
+              src={gif.url}
+              alt={gif.title}
+              width={gif.width}
+              height={gif.height}
+              loading="lazy"
+              decoding="async"
+              referrerPolicy="no-referrer"
+            />
+          </div>
+        ) : text !== null ? (
+          <p className={bubbleClass}>
             {sending ? text : decryptionFailed ? lockedCopy : text}
           </p>
         ) : (

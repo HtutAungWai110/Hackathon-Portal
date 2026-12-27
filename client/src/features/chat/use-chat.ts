@@ -34,6 +34,11 @@ import {
   wrapGroupKey,
 } from './chat-crypto';
 import {
+  decodeChatPayload,
+  encodeOutgoingMessage,
+  type OutgoingChatMessage,
+} from './chat-payload';
+import {
   saveDecryptedMessages,
   type DecryptedChatMessage,
 } from './chat-cache';
@@ -113,10 +118,10 @@ async function decryptMessages(
     messages.map(async (message): Promise<DecryptedChatMessage> => {
       const groupKey = keys.get(message.epochId);
       if (groupKey === undefined) {
-        return { message, text: null, decryptionFailed: false };
+        return { message, text: null, gif: null, decryptionFailed: false };
       }
       try {
-        const text = await decryptChatMessage({
+        const raw = await decryptChatMessage({
           groupKey,
           channelId,
           epochId: message.epochId,
@@ -125,9 +130,15 @@ async function decryptMessages(
           iv: message.iv,
           ciphertext: message.ciphertext,
         });
-        return { message, text, decryptionFailed: false };
+        const decoded = decodeChatPayload(raw);
+        return {
+          message,
+          text: decoded.text,
+          gif: decoded.gif,
+          decryptionFailed: false,
+        };
       } catch {
-        return { message, text: null, decryptionFailed: true };
+        return { message, text: null, gif: null, decryptionFailed: true };
       }
     }),
   );
@@ -281,13 +292,13 @@ export function useCreateTeamChat(eventId: string) {
   });
 }
 
-async function sendEncryptedText(input: {
+async function sendEncryptedMessage(input: {
   eventId: string;
   teamId: string;
   userId: string;
   device: ChatDeviceHandle;
   session: ChatSession;
-  text: string;
+  message: OutgoingChatMessage;
 }): Promise<ChatMessage> {
   const { session, device } = input;
   if (session.latestEpochId === null || session.latestEpochKey === null) {
@@ -297,7 +308,7 @@ async function sendEncryptedText(input: {
   }
   const encrypted = await encryptChatMessage({
     groupKey: session.latestEpochKey,
-    plaintext: input.text,
+    plaintext: encodeOutgoingMessage(input.message),
     channelId: session.state.channel.id,
     epochId: session.latestEpochId,
     senderId: input.userId,
@@ -427,7 +438,7 @@ export function useTeamChat(input: {
   }, [channelId, deviceId, eventId, queryClient, teamId]);
 
   const sendMutation = useMutation({
-    mutationFn: async (text: string) => {
+    mutationFn: async (outgoing: OutgoingChatMessage) => {
       const currentDevice = deviceQuery.data;
       if (currentDevice === undefined) {
         throw new Error('Chat device is not ready.');
@@ -440,13 +451,13 @@ export function useTeamChat(input: {
         throw new Error('Chat is still unlocking. Try again in a moment.');
       }
       try {
-        return await sendEncryptedText({
+        return await sendEncryptedMessage({
           eventId,
           teamId,
           userId,
           device: currentDevice,
           session: current,
-          text,
+          message: outgoing,
         });
       } catch (error) {
         if (error instanceof ApiError && error.status === 409) {
@@ -457,23 +468,29 @@ export function useTeamChat(input: {
             fresh.latestEpochKey !== null &&
             fresh.latestEpochId !== null
           ) {
-            return sendEncryptedText({
+            return sendEncryptedMessage({
               eventId,
               teamId,
               userId,
               device: currentDevice,
               session: fresh,
-              text,
+              message: outgoing,
             });
           }
         }
         throw error;
       }
     },
-    onSuccess: (message, text) => {
+    onSuccess: (message, outgoing) => {
       if (userId !== null) {
+        const decoded = decodeChatPayload(encodeOutgoingMessage(outgoing));
         saveDecryptedMessages(userId, channelId, [
-          { message, text, decryptionFailed: false },
+          {
+            message,
+            text: decoded.text,
+            gif: decoded.gif,
+            decryptionFailed: false,
+          },
         ]);
       }
       if (deviceId !== null) {

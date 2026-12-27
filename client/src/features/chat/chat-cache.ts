@@ -1,9 +1,12 @@
 import { useSyncExternalStore } from 'react';
 import type { ChatMessage } from './chat-api';
+import { decodeEmojiShortcodes } from './chat-emoji';
+import { normalizeChatGif, type ChatGif } from './chat-payload';
 
 export type DecryptedChatMessage = {
   message: ChatMessage;
   text: string | null;
+  gif: ChatGif | null;
   decryptionFailed: boolean;
 };
 
@@ -131,7 +134,11 @@ export function mergeDecryptedMessages(
       item.text === null &&
       !item.decryptionFailed
     ) {
-      byId.set(item.message.id, { ...item, text: previous.text });
+      byId.set(item.message.id, {
+        ...item,
+        text: previous.text,
+        gif: previous.gif,
+      });
     } else {
       byId.set(item.message.id, item);
     }
@@ -149,7 +156,11 @@ export function readCachedMessages(
   if (!Array.isArray(rows)) {
     return [];
   }
-  return rows.filter(isDecryptedMessage);
+  return rows.filter(isDecryptedMessage).map((row) => ({
+    ...row,
+    text: row.text === null ? null : decodeEmojiShortcodes(row.text),
+    gif: normalizeChatGif(row.gif),
+  }));
 }
 
 export function cachedMessageText(
