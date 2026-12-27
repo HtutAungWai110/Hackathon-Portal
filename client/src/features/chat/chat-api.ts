@@ -11,7 +11,6 @@ export type ChatPublicKey = {
 export type ChatChannel = {
   id: string;
   teamId: string;
-  name: string | null;
   chatImage: string | null;
   createdAt: string;
 };
@@ -234,18 +233,6 @@ export function sendChatMessage(
   return apiFetch<ChatMessage>(`${chatPath(eventId, teamId)}/messages`, {
     method: 'POST',
     body: JSON.stringify(input),
-  });
-}
-
-/** Leader-only rename of the team's chat channel. */
-export function renameChatChannel(
-  eventId: string,
-  teamId: string,
-  name: string,
-): Promise<ChatChannel> {
-  return apiFetch<ChatChannel>(chatPath(eventId, teamId), {
-    method: 'PATCH',
-    body: JSON.stringify({ name }),
   });
 }
 

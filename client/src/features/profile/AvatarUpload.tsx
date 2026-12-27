@@ -7,7 +7,7 @@ import {
   AVATAR_TYPES,
   MAX_AVATAR_BYTES,
 } from '../../lib/session-api';
-import { AvatarCropDialog } from './AvatarCropDialog';
+import { AvatarCropDialog } from '../../components/AvatarCropDialog';
 
 type AvatarUploadProps = {
   name: string;

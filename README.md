@@ -86,13 +86,13 @@ only genuinely shared pieces move up to `components/` or `lib/`.
 | Folder | Owns |
 | --- | --- |
 | `app/` | The route table, and the shell that owns the shared realtime socket, the toaster, and floating chat windows |
-| `components/` | `AppNav`, `TextField`, `TextAreaField`, `PasswordField`, `Combobox`, `ConfirmDialog`, `StatusScreen`, `UserAvatar`, `LightRays` |
+| `components/` | `AppNav`, `TextField`, `TextAreaField`, `PasswordField`, `Combobox`, `ConfirmDialog`, `StatusScreen`, `UserAvatar`, `AvatarCropDialog` (shared by profile and chat avatar uploads), `LightRays` |
 | `features/auth/` | Login and signup screens, `RequireSession` / `RequireAdmin` / `RedirectIfAuthenticated`, the session query, the Zustand identity mirror |
 | `features/home/` | The landing page: what the portal is, how it works, and the event calendar |
-| `features/profile/` | The signed in account screen: identity card, avatar crop-and-upload dialog, and display-name form |
+| `features/profile/` | The signed in account screen: identity card, avatar upload using the shared crop dialog, and display-name form |
 | `features/hackathon/` | Public calendar and cards, the event page, the image lightbox, description rendering, the Register action with its application form, the team board with create/edit, join requests and leader decisions, and the `Your application` page that shows the organiser's decision |
 | `features/admin/` | Dashboard, create and edit forms, sponsor picker, image and background fields, the event ledger, the applications drawer, the registrations page with status filtering and applicant avatars, and the themed accept/reject confirm dialog |
-| `features/chat/` | Browser device keys and Web Crypto helpers, IndexedDB key storage, the nav chat inbox (separate from notifications), draggable and resizable floating chat windows, localStorage transcript/read cache, member presence roster and green online dots, cursor paginated and infinite-scroll encrypted transcript, composer, chat image/avatar with initials fallback, leader-only rename and avatar upload, and leader/member chat actions |
+| `features/chat/` | Browser device keys and Web Crypto helpers, IndexedDB key storage, the nav chat inbox (separate from notifications), draggable and resizable floating chat windows, localStorage transcript/read cache, member presence roster and green online dots, cursor paginated and infinite-scroll encrypted transcript, composer, chat avatar with team-name initials fallback, leader-only avatar upload, and leader/member chat actions |
 | `features/messages/` | The global message store (action receipts plus incoming chat message toasts), its 0.5-second FIFO queue, and the animated stack |
 | `features/notifications/` | The unread inbox API, the bell panel (rendered in a portal so the page cannot clip or paint over it), the queued arrival toaster, the read marks, and the realtime notification socket hooks |
 | `lib/` | `apiFetch` (Bearer token plus one refresh on `401`), session API, Better Auth client, query client, error mapping, description parser, date formatting, validation rules, shared realtime socket, delayed toast queue, and bundled alert sounds |
@@ -133,7 +133,7 @@ and `PrismaService` owns persistence.
 | `auth/session/` | Mints the 15 minute access and 7 day refresh JWTs, sets cookies, guards routes, serves `/session/*` |
 | `events/` | Public event reads, registration status, applications, sponsor and event writes |
 | `teams/` | Team listing, creation, leader editing, join requests (notifying the leader with the requester `userId`) and leader accept/reject decisions |
-| `chat/` | One encrypted channel per team, browser device public keys, per-device wrapped group-key epochs, ciphertext messages, chat-only notices/inbox, realtime broadcasts, leader-only rename and avatar upload |
+| `chat/` | One encrypted channel per team, browser device public keys, per-device wrapped group-key epochs, ciphertext messages, chat-only notices/inbox, realtime broadcasts, leader-only avatar upload |
 | `admin/` | `@Roles(['admin'])` controllers for events, sponsors, companies, applications, ping |
 | `uploads/` | Multipart image upload under multer, writes event images to `bucket/event_images/` and avatars to `bucket/avatar/` |
 | `mail/` | BullMQ queue producer, worker, templates, SMTP and log transports |
@@ -174,7 +174,6 @@ There is no global route prefix.
 | `GET` | `/events/:eventId/teams/:teamId/chat?deviceId=<id>` | approved team member | Chat snapshot: roster, device public keys, epochs, the caller device's wrapped keys, the latest ciphertext page, and `nextCursor` |
 | `GET` | `/events/:eventId/teams/:teamId/chat/messages?deviceId=<id>&before=<messageId>&limit=<1-50>` | approved team member | Older ciphertext page strictly before the cursor message, returned chronologically with the next `nextCursor` |
 | `POST` | `/events/:eventId/teams/:teamId/chat/epochs` | approved team member | Publish a new group-key epoch with one wrapped key per approved team device |
-| `PATCH` | `/events/:eventId/teams/:teamId/chat` | team leader | Rename the team's chat channel; body `{ name }`; rate-limited to 5 requests per second |
 | `POST` | `/events/:eventId/teams/:teamId/chat/messages` | approved team member | Store one AES-GCM ciphertext message under the latest epoch; `409` if the epoch is stale; rate-limited to 5 messages per second |
 | `POST` | `/events/:eventId/teams/:teamId/chat/avatar` | team leader | Upload a chat avatar image (multipart `image` field); stored under `bucket/avatar/`; rate-limited to 5 requests per second |
 | `GET` | `/admin/events` | admin | Every event, drafts included, with `registrationCount` |
@@ -236,7 +235,7 @@ survives route changes while the shell is mounted and is released when the last 
 | `Participant` | An accepted place at an event, created when an application is accepted; unique `(eventId, userId)` |
 | `Team` | A recruiting team for one event: `name`, `title`, `additionalMessage`, creator/leader; unique name per event (case-insensitive) |
 | `TeamMember` | A user's team membership or pending join request: `role` (`LEADER`/`MEMBER`) and `status` (`PENDING`/`APPROVED`); unique `(eventId, userId)` |
-| `ChatChannel` | One encrypted chat per team: unique `teamId`, creator, optional `name` override, optional `chatImage` avatar URL, timestamps |
+| `ChatChannel` | One encrypted chat per team: unique `teamId`, creator, optional `chatImage` avatar URL, timestamps |
 | `ChatDevice` | One browser's public P-256 chat key: client-generated `id`, `userId`, `publicKeyJwk`; private keys stay in the browser |
 | `ChatKeyEpoch` | A group-key generation for a channel: creator user and device, timestamp; the AES key itself is never stored |
 | `ChatKeyEnvelope` | One epoch's group key wrapped for one recipient device with ECDH and AES-GCM; unique `(epochId, recipientDeviceId)` |

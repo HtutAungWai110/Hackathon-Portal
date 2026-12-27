@@ -22,7 +22,6 @@ const MAX_PAGE_SIZE = 50;
 const CHANNEL_SELECT = {
   id: true,
   teamId: true,
-  name: true,
   chatImage: true,
   createdAt: true,
 } satisfies Prisma.ChatChannelSelect;
@@ -123,7 +122,6 @@ type ChannelSummaryRow = Prisma.ChatChannelGetPayload<{
 export type ChatChannelView = {
   id: string;
   teamId: string;
-  name: string | null;
   chatImage: string | null;
   createdAt: Date;
 };
@@ -276,14 +274,12 @@ function nonBlank(value: string, message: string): string {
 function mapChannel(row: {
   id: string;
   teamId: string;
-  name: string | null;
   chatImage: string | null;
   createdAt: Date;
 }): ChatChannelView {
   return {
     id: row.id,
     teamId: row.teamId,
-    name: row.name,
     chatImage: row.chatImage,
     createdAt: row.createdAt,
   };
@@ -486,30 +482,6 @@ export class ChatService {
       }
       throw error;
     }
-  }
-
-  /**
-   * Rename the team's chat channel. Leader only.
-   */
-  async renameChannel(
-    eventId: string,
-    teamId: string,
-    userId: string,
-    name: string,
-  ): Promise<ChatChannelView> {
-    await this.requireTeam(eventId, teamId);
-    const channel = await this.requireChannel(teamId);
-    await this.requireLeader(eventId, teamId, userId);
-    const trimmed = name.trim();
-    if (trimmed.length === 0) {
-      throw new BadRequestException('Chat name cannot be empty.');
-    }
-    const updated = await this.prisma.chatChannel.update({
-      where: { id: channel.id },
-      data: { name: trimmed },
-      select: CHANNEL_SELECT,
-    });
-    return mapChannel(updated);
   }
 
   /**
@@ -974,7 +946,7 @@ export class ChatService {
     return { createdAt: membership.createdAt };
   }
 
-  /** Only the team leader may rename the chat or upload its avatar. */
+  /** Only the team leader may upload the chat avatar. */
   private async requireLeader(
     eventId: string,
     teamId: string,
@@ -991,7 +963,7 @@ export class ChatService {
       membership.status !== 'APPROVED'
     ) {
       throw new ForbiddenException(
-        'Only the team leader can rename the chat or upload its avatar.',
+        'Only the team leader can upload the chat avatar.',
       );
     }
   }

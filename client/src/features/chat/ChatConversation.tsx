@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { EditIcon, LockIcon, XIcon } from 'lucide-react';
 import { UserAvatar } from '../../components/UserAvatar';
+import { apiAssetUrl } from '../../lib/api-config';
 import { ChatComposer } from './ChatComposer';
 import { ChatEditDialog } from './ChatEditDialog';
 import { ChatMessageRow } from './ChatMessageRow';
@@ -12,7 +13,7 @@ import {
 } from './chat-cache';
 import { presenceLabel, useChatPresence } from './chat-presence';
 import { chatErrorMessage, useTeamChat } from './use-chat';
-import { renameChatChannel, uploadChatAvatar } from './chat-api';
+import { uploadChatAvatar } from './chat-api';
 import { pushMessage } from '../messages/message-store';
 
 type ChatConversationProps = {
@@ -64,45 +65,45 @@ export function ChatConversation({
 
   const [editOpen, setEditOpen] = useState(false);
 
-  const channelName = session?.state.channel.name ?? teamName;
-  const channelImage = session?.state.channel.chatImage;
-
-  const channelInitials = channelName
-    .split(' ')
-    .map((word) => word.charAt(0).toUpperCase())
-    .slice(0, 2)
-    .join('');
-
-  async function handleSave(
-    name: string,
-    file: File | null,
-  ): Promise<void> {
-    if (userId === null) {
+  const channelImage = session?.state.channel.chatImage ?? null;
+  const isLeader =
+    session?.state.members.some(
+      (member) => member.id === userId && member.role === 'LEADER',
+    ) ?? false;
+  const channelInitials = (() => {
+    const trimmed = teamName.trim();
+    if (trimmed.length === 0) {
+      return 'TC';
+    }
+    const words = trimmed.split(/\s+/);
+    const fromWords =
+      words.length > 1
+        ? words
+            .map((word) => word.charAt(0))
+            .join('')
+            .slice(0, 2)
+        : trimmed.slice(0, 2);
+    return fromWords.toUpperCase();
+  })();
+  async function handleSave(file: File | null): Promise<void> {
+    if (userId === null || file === null) {
+      setEditOpen(false);
       return;
     }
-    const updates: Array<Promise<unknown>> = [];
-    const trimmed = name.trim();
-    if (trimmed.length > 0 && trimmed !== channelName) {
-      updates.push(renameChatChannel(eventId, teamId, trimmed));
-    }
-    if (file !== null) {
-      updates.push(uploadChatAvatar(eventId, teamId, file));
-    }
-    if (updates.length > 0) {
-      try {
-        await Promise.all(updates);
-        pushMessage({
-          tone: 'success',
-          title: 'Chat updated',
-          body: 'Channel name and avatar saved.',
-        });
-      } catch (error) {
-        pushMessage({
-          tone: 'error',
-          title: 'Could not update chat',
-          body: chatErrorMessage(error),
-        });
-      }
+    try {
+      await uploadChatAvatar(eventId, teamId, file);
+      await sessionQuery.refetch();
+      pushMessage({
+        tone: 'success',
+        title: 'Chat avatar updated',
+        body: `${teamName} team chat has a new avatar.`,
+      });
+    } catch (error) {
+      pushMessage({
+        tone: 'error',
+        title: 'Could not update chat avatar',
+        body: chatErrorMessage(error),
+      });
     }
     setEditOpen(false);
   }
@@ -300,9 +301,10 @@ export function ChatConversation({
           <div className="chat-dialog__avatar">
             {channelImage !== null ? (
               <img
-                src={channelImage}
+                src={apiAssetUrl(channelImage)}
                 alt=""
                 className="chat-dialog__avatar-image"
+                referrerPolicy="no-referrer"
               />
             ) : (
               <span className="chat-dialog__avatar-initials">
@@ -313,7 +315,7 @@ export function ChatConversation({
           <div className="chat-dialog__title-wrap">
             <p className="chat-dialog__eyebrow">Team chat</p>
             <h2 className="chat-dialog__title" id={titleId}>
-              {channelName}
+              {teamName}
             </h2>
           </div>
           <div className="chat-dialog__meta">
@@ -342,11 +344,11 @@ export function ChatConversation({
         </div>
 
         <div className="chat-dialog__actions">
-          {canWrite ? (
+          {isLeader ? (
             <button
               className="chat-dialog__edit"
               type="button"
-              aria-label="Edit chat name and avatar"
+              aria-label="Edit chat avatar"
               onClick={() => setEditOpen(true)}
             >
               <EditIcon aria-hidden="true" />
@@ -363,12 +365,14 @@ export function ChatConversation({
         </div>
       </header>
 
-      {editOpen && canWrite ? (
+      {editOpen && isLeader ? (
         <ChatEditDialog
           open={editOpen}
           onClose={() => setEditOpen(false)}
-          initialName={channelName}
           onSave={handleSave}
+          teamName={teamName}
+          image={channelImage}
+          initials={channelInitials}
         />
       ) : null}
 

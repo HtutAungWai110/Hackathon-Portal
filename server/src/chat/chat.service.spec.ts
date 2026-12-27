@@ -68,6 +68,7 @@ const OTHER_PUBLIC_KEY = {
 const CHANNEL_ROW = {
   id: 'chat_1',
   teamId: 'team_1',
+  chatImage: null,
   createdAt: new Date('2026-12-25T09:00:00.000Z'),
 };
 
@@ -291,7 +292,6 @@ describe('ChatService', () => {
         select: {
           id: true,
           teamId: true,
-          name: true,
           chatImage: true,
           createdAt: true,
         },

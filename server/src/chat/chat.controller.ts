@@ -4,7 +4,6 @@ import {
   Controller,
   Get,
   Param,
-  Patch,
   Post,
   Query,
   UploadedFile,
@@ -86,17 +85,6 @@ export class ChatController {
     @Body() body: SendChatMessageDto,
   ) {
     return this.chat.createMessage(eventId, teamId, user.id, body);
-  }
-
-  @Patch()
-  // Leader-only rename of the team's chat channel.
-  renameChannel(
-    @Param('eventId') eventId: string,
-    @Param('teamId') teamId: string,
-    @CurrentUser() user: PublicUser,
-    @Body('name') name: string,
-  ) {
-    return this.chat.renameChannel(eventId, teamId, user.id, name);
   }
 
   @Post('avatar')

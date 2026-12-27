@@ -1,40 +1,95 @@
-import { useRef, useState } from 'react';
-import { XIcon } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
+import type { ChangeEvent } from 'react';
+import { CameraIcon, XIcon } from 'lucide-react';
+import { AvatarCropDialog } from '../../components/AvatarCropDialog';
+import { apiAssetUrl } from '../../lib/api-config';
+import {
+  AVATAR_ACCEPT,
+  AVATAR_TYPES,
+  MAX_AVATAR_BYTES,
+} from '../../lib/session-api';
 import './chat.css';
 
 type ChatEditDialogProps = {
   open: boolean;
   onClose: () => void;
-  initialName: string;
-  onSave: (name: string, avatarFile: File | null) => void;
+  onSave: (avatarFile: File | null) => void;
+  teamName: string;
+  image: string | null;
+  initials: string;
 };
 
 /**
- * Leader-only dialog for renaming the chat channel and uploading its avatar.
+ * Leader-only dialog for uploading the team chat's avatar image. The avatar
+ * itself is the picker: a camera button sits on its corner like the profile
+ * avatar, and the chosen file is previewed before saving.
  */
 export function ChatEditDialog({
   open,
   onClose,
-  initialName,
   onSave,
+  teamName,
+  image,
+  initials,
 }: ChatEditDialogProps) {
-  const [name, setName] = useState(initialName);
-  const [avatarFile, setAvatarFile] = useState<File | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
+  const [avatarFile, setAvatarFile] = useState<File | null>(null);
+  const [pendingUrl, setPendingUrl] = useState<string | null>(null);
+  const [previewUrl, setPreviewUrl] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (pendingUrl === null) {
+      return;
+    }
+    return () => {
+      URL.revokeObjectURL(pendingUrl);
+    };
+  }, [pendingUrl]);
+
+  useEffect(() => {
+    if (previewUrl === null) {
+      return;
+    }
+    return () => {
+      URL.revokeObjectURL(previewUrl);
+    };
+  }, [previewUrl]);
+
+  function handleAvatarChange(event: ChangeEvent<HTMLInputElement>): void {
+    const [file] = Array.from(event.target.files ?? []);
+    event.target.value = '';
+    if (file === undefined) {
+      return;
+    }
+    if (!(AVATAR_TYPES as readonly string[]).includes(file.type)) {
+      setNotice(
+        'That file is not an image. Use JPEG, PNG, WebP, AVIF, or GIF.',
+      );
+      return;
+    }
+    if (file.size > MAX_AVATAR_BYTES) {
+      setNotice('The avatar has to be 5 MB or smaller.');
+      return;
+    }
+    setNotice(null);
+    setPendingUrl(URL.createObjectURL(file));
+  }
+
+  function confirmCrop(file: File): void {
+    setPendingUrl(null);
+    setAvatarFile(file);
+    setPreviewUrl(URL.createObjectURL(file));
+  }
 
   function handleSave(event: React.FormEvent): void {
     event.preventDefault();
-    onSave(name, avatarFile);
+    onSave(avatarFile);
   }
 
-  function handleAvatarChange(event: React.ChangeEvent<HTMLInputElement>): void {
-    const file = event.target.files?.[0] ?? null;
-    setAvatarFile(file);
-  }
-
-  function handleRemoveAvatar(): void {
-    setAvatarFile(null);
-  }
+  const shownImage = previewUrl ?? (image === null ? null : apiAssetUrl(image));
+  const buttonLabel =
+    avatarFile === null ? 'Add a chat avatar' : 'Change chat avatar';
 
   return (
     open ? (
@@ -42,7 +97,7 @@ export function ChatEditDialog({
         className="chat-edit-dialog"
         role="dialog"
         aria-modal="true"
-        aria-label="Edit chat"
+        aria-label="Edit chat avatar"
       >
         <div className="chat-edit-dialog__overlay" onClick={onClose} />
         <form className="chat-edit-dialog__panel" onSubmit={handleSave}>
@@ -55,38 +110,55 @@ export function ChatEditDialog({
             <XIcon aria-hidden="true" />
           </button>
 
-          <h2 className="chat-edit-dialog__title">Edit chat</h2>
+          <h2 className="chat-edit-dialog__title">Chat avatar</h2>
 
-          <div className="chat-edit-field">
-            <label className="chat-edit-field__label">Chat name</label>
-            <input
-              ref={inputRef}
-              className="chat-edit-field__input"
-              type="text"
-              value={name}
-              onChange={(event) => setName(event.target.value)}
-              autoFocus
-            />
-          </div>
+          <div className="chat-edit-avatar">
+            <div className="chat-edit-avatar__wrap">
+              {shownImage !== null ? (
+                <img
+                  className="chat-edit-avatar__image"
+                  src={shownImage}
+                  alt=""
+                  width={76}
+                  height={76}
+                  referrerPolicy="no-referrer"
+                />
+              ) : (
+                <span className="chat-edit-avatar__initials" aria-hidden="true">
+                  {initials}
+                </span>
+              )}
 
-          <div className="chat-edit-field">
-            <label className="chat-edit-field__label">Avatar image</label>
-            <input
-              className="chat-edit-field__input"
-              type="file"
-              accept="image/jpeg,image/png,image/webp,image/avif,image/gif"
-              onChange={handleAvatarChange}
-            />
-            {avatarFile !== null ? (
+              <input
+                ref={inputRef}
+                className="chat-edit-avatar__input"
+                type="file"
+                accept={AVATAR_ACCEPT}
+                tabIndex={-1}
+                onChange={handleAvatarChange}
+              />
+
               <button
-                className="chat-edit-field__remove"
+                className="chat-edit-avatar__edit"
                 type="button"
-                onClick={handleRemoveAvatar}
+                aria-label={buttonLabel}
+                title={buttonLabel}
+                onClick={() => inputRef.current?.click()}
               >
-                Remove
+                <CameraIcon aria-hidden="true" />
               </button>
-            ) : null}
+            </div>
+            <p className="chat-edit-avatar__name">{teamName}</p>
+            <p className="chat-edit-avatar__hint">
+              JPEG, PNG, WebP, AVIF, or GIF, up to 5 MB.
+            </p>
           </div>
+
+          {notice !== null ? (
+            <p className="chat-edit-field__error" role="alert">
+              {notice}
+            </p>
+          ) : null}
 
           <div className="chat-edit-dialog__actions">
             <button
@@ -99,11 +171,18 @@ export function ChatEditDialog({
             <button
               className="button button--primary"
               type="submit"
-              disabled={name.trim().length === 0}
+              disabled={avatarFile === null}
             >
               Save
             </button>
           </div>
+
+          <AvatarCropDialog
+            open={pendingUrl !== null}
+            imageUrl={pendingUrl}
+            onCancel={() => setPendingUrl(null)}
+            onUpload={confirmCrop}
+          />
         </form>
       </div>
     ) : null

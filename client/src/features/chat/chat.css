@@ -690,6 +690,94 @@
   color: var(--color-chalk);
 }
 
+.chat-edit-avatar {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 0 2px;
+  text-align: center;
+}
+
+.chat-edit-avatar__wrap {
+  position: relative;
+  width: 76px;
+  height: 76px;
+}
+
+.chat-edit-avatar__image,
+.chat-edit-avatar__initials {
+  display: grid;
+  place-items: center;
+  width: 76px;
+  height: 76px;
+  border: 2px solid var(--color-signal);
+  background: var(--color-signal-soft);
+  color: var(--color-signal);
+  font-family: var(--font-display);
+  font-size: 26px;
+  letter-spacing: 0.02em;
+  object-fit: cover;
+}
+
+.chat-edit-avatar__input {
+  display: none;
+}
+
+.chat-edit-avatar__edit {
+  position: absolute;
+  right: -10px;
+  bottom: -10px;
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: 2px solid var(--color-line-strong);
+  background: var(--color-signal);
+  box-shadow: 3px 3px 0 #000;
+  color: var(--color-ink);
+  cursor: pointer;
+  transition:
+    transform 120ms ease,
+    background-color 120ms ease,
+    box-shadow 120ms ease;
+}
+
+.chat-edit-avatar__edit:hover {
+  background: var(--color-chalk);
+  box-shadow: 4px 4px 0 #000;
+  transform: translate(-1px, -1px);
+}
+
+.chat-edit-avatar__edit:active {
+  box-shadow: 2px 2px 0 #000;
+  transform: translate(1px, 1px);
+}
+
+.chat-edit-avatar__edit svg {
+  width: 16px;
+  height: 16px;
+}
+
+.chat-edit-avatar__name {
+  max-width: 100%;
+  overflow: hidden;
+  font-family: var(--font-display);
+  font-size: 15px;
+  text-transform: uppercase;
+  color: var(--color-chalk);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.chat-edit-avatar__hint {
+  margin: 0;
+  font-family: var(--font-mono);
+  font-size: 10px;
+  color: var(--color-muted);
+}
+
 .chat-edit-field {
   display: flex;
   flex-direction: column;
@@ -719,6 +807,13 @@
 .chat-edit-field__input:focus {
   outline: none;
   border-color: var(--color-signal);
+}
+
+.chat-edit-field__error {
+  margin: 0;
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  color: var(--color-danger);
 }
 
 .chat-edit-field__remove {

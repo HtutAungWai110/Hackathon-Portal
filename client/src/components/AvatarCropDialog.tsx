@@ -6,6 +6,7 @@ import type {
   SyntheticEvent,
 } from 'react';
 import { ZoomInIcon, ZoomOutIcon } from 'lucide-react';
+import './AvatarCropDialog.css';
 
 const MIN_ZOOM = 1;
 const MAX_ZOOM = 3;
@@ -760,7 +761,7 @@ export function AvatarCropDialog({
       }}
     >
       <div className="avatar-crop-dialog__panel">
-        <p className="profile-eyebrow">Avatar</p>
+        <p className="avatar-crop-dialog__eyebrow">Avatar</p>
         <h2 className="avatar-crop-dialog__title" id={titleId}>
           Crop your photo
         </h2>
