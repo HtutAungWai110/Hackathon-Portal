@@ -62,6 +62,8 @@ model User {
   points              Int          @default(0)
   createdTeams        Team[]       @relation("TeamCreator")
   teamMemberships     TeamMember[]
+  todoAssignments     TodoAssignment[] @relation("TodoAssigner")
+  assignedTodoTasks   TodoAssignment[] @relation("TodoAssignee")
   chatDevices         ChatDevice[]
   createdChatChannels ChatChannel[] @relation("ChatChannelCreator")
   createdChatEpochs   ChatKeyEpoch[]
@@ -217,6 +219,7 @@ model Team {
   createdBy         User         @relation("TeamCreator", fields: [createdById], references: [id], onDelete: Cascade)
   members           TeamMember[]
   chatChannel       ChatChannel?
+  todoCategories    TodoCategory[]
 
   @@unique([eventId, name])
   @@index([eventId, createdAt])
@@ -367,6 +370,60 @@ model ChatMessage {
   @@index([senderId])
   @@index([senderDeviceId])
   @@index([epochId])
+}
+
+/// One team's todo category: a labelled bucket of tasks for one team.
+model TodoCategory {
+  id        String   @id @default(cuid())
+  teamId    String
+  name      String
+  order     Int      @default(0)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  team      Team     @relation(fields: [teamId], references: [id], onDelete: Cascade)
+  tasks     TodoTask[]
+
+  @@unique([teamId, name])
+  @@index([teamId, order])
+}
+
+/// One task inside a category: what needs doing, who is doing it, and whether
+/// it is finished.
+model TodoTask {
+  id            String           @id @default(cuid())
+  categoryId    String
+  title         String
+  description   String?
+  status        TodoTaskStatus   @default(TODO)
+  order         Int              @default(0)
+  createdAt     DateTime         @default(now())
+  updatedAt     DateTime         @updatedAt
+  category      TodoCategory     @relation(fields: [categoryId], references: [id], onDelete: Cascade)
+  assignments   TodoAssignment[]
+
+  @@index([categoryId, order])
+}
+
+/// The status of one task: not started, underway, or finished.
+enum TodoTaskStatus {
+  TODO
+  IN_PROGRESS
+  DONE
+}
+
+/// One member assigned to one task. The pair is unique: a member is assigned
+/// to a task at most once, and unassignment removes the row.
+model TodoAssignment {
+  taskId     String
+  userId     String
+  assignedAt DateTime @default(now())
+  assignedBy User     @relation("TodoAssigner", fields: [assignedById], references: [id])
+  assignedById String
+  task       TodoTask @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  user       User     @relation("TodoAssignee", fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([taskId, userId])
+  @@index([userId])
 }
 
 /// A company that can sponsor events. One row, reused across every event it

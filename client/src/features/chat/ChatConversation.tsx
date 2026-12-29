@@ -25,7 +25,10 @@ type ChatConversationProps = {
   channelId: string;
   userId: string;
   canWrite: boolean;
-  onClose: () => void;
+  /** Embedded conversations leave focus alone so the page does not jump. */
+  autoFocusComposer?: boolean;
+  /** Omitted when the conversation is embedded in a page instead of a popup. */
+  onClose?: () => void;
 };
 
 /**
@@ -42,6 +45,7 @@ export function ChatConversation({
   channelId,
   userId,
   canWrite,
+  autoFocusComposer = true,
   onClose,
 }: ChatConversationProps) {
   const {
@@ -362,26 +366,30 @@ export function ChatConversation({
           </div>
         </div>
 
-        <div className="chat-dialog__actions">
-          {isLeader ? (
-            <button
-              className="chat-dialog__edit"
-              type="button"
-              aria-label="Edit chat avatar"
-              onClick={() => setEditOpen(true)}
-            >
-              <EditIcon aria-hidden="true" />
-            </button>
-          ) : null}
-          <button
-            className="chat-dialog__close"
-            type="button"
-            aria-label="Close team chat"
-            onClick={onClose}
-          >
-            <XIcon aria-hidden="true" />
-          </button>
-        </div>
+        {isLeader || onClose !== undefined ? (
+          <div className="chat-dialog__actions">
+            {isLeader ? (
+              <button
+                className="chat-dialog__edit"
+                type="button"
+                aria-label="Edit chat avatar"
+                onClick={() => setEditOpen(true)}
+              >
+                <EditIcon aria-hidden="true" />
+              </button>
+            ) : null}
+            {onClose !== undefined ? (
+              <button
+                className="chat-dialog__close"
+                type="button"
+                aria-label="Close team chat"
+                onClick={onClose}
+              >
+                <XIcon aria-hidden="true" />
+              </button>
+            ) : null}
+          </div>
+        ) : null}
       </header>
 
       {editOpen && isLeader ? (
@@ -536,6 +544,7 @@ export function ChatConversation({
 
       {error === null && !loading && session !== undefined && canWrite ? (
         <ChatComposer
+          autoFocus={autoFocusComposer}
           error={sendError === null ? null : chatErrorMessage(sendError)}
           onSend={sendMessage}
           onGhostSend={handleGhostSend}

@@ -92,6 +92,9 @@ events without an account.
    - [x] Teams: accepted participants create one team per event as leader, others request to join
      with leader accept/reject, leader-only PATCH editing, public team board on `/hackathon`
      (spec 0007)
+   - [x] Team todos: categories with tasks and member assignments on the team workspace page,
+     leader-only create/edit/delete and assign/unassign, `todo.assigned` notification
+     (spec 0009)
 - [ ] Verify it: `/check verify hackathon events & sponsors`
 - [ ] Test it: `/test hackathon events & sponsors`
 

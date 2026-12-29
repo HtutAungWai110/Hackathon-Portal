@@ -1,5 +1,6 @@
 export const HACKATHON_PATH = '/hackathon';
 export const YOUR_APPLICATION_PATH = '/hackathon/your-application';
+export const TEAM_PATH = '/hackathon/team';
 
 /**
  * The public detail page's address. The id travels as a query parameter rather
@@ -12,4 +13,9 @@ export function hackathonPath(id: string): string {
 
 export function yourApplicationPath(id: string): string {
   return `${YOUR_APPLICATION_PATH}?id=${encodeURIComponent(id)}`;
+}
+
+/** The dedicated workspace for one joined team of one event. */
+export function teamPath(eventId: string, teamId: string): string {
+  return `${TEAM_PATH}?id=${encodeURIComponent(eventId)}&teamId=${encodeURIComponent(teamId)}`;
 }

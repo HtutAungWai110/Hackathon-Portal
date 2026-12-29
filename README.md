@@ -42,7 +42,7 @@ belong in the owning feature's CSS or in `client/src/index.css`.
 │   │   ├── features/         one folder per product area
 │   │   │   ├── auth/         sign in, sign up, guards, session, auth store
 │   │   │   ├── home/         the landing page and the calendar
-│   │   │   ├── hackathon/    public event list, detail page, application form, teams board, Your application page
+│   │   │   ├── hackathon/    public event list, detail page, application form, teams board, team workspace page with todos, Your application page
 │   │   │   ├── admin/        dashboard, event forms, ledger, registrations and decisions
 │   │   │   ├── chat/         end-to-end encrypted team chat, chat inbox, popup windows, device keys
 │   │   │   ├── messages/     global message queue and chat-message toaster
@@ -60,6 +60,7 @@ belong in the owning feature's CSS or in `client/src/index.css`.
     │   │   └── session/      JWT service, guard, cookies, `/session/*`
     │   ├── events/           catalogue service, public controller, DTOs
     │   ├── teams/            event teams, membership requests, leader editing and decisions
+    │   ├── todos/            team todo categories, tasks, member assignments and notifications
     │   ├── chat/             encrypted team channel, device keys, key epochs, ciphertext messages
     │   ├── admin/            admin only controllers over the same service
     │   ├── notifications/    notice inbox, socket gateway, producer and broadcast worker
@@ -90,9 +91,9 @@ only genuinely shared pieces move up to `components/` or `lib/`.
 | `features/auth/` | Login and signup screens, `RequireSession` / `RequireAdmin` / `RedirectIfAuthenticated`, the session query, the Zustand identity mirror |
 | `features/home/` | The landing page: what the portal is, how it works, and the event calendar |
 | `features/profile/` | The signed in account screen: identity card, avatar upload using the shared crop dialog, and display-name form |
-| `features/hackathon/` | Public calendar and cards, the event page, the image lightbox, description rendering, the Register action with its application form, the team board with create/edit, join requests and leader decisions, and the `Your application` page that shows the organiser's decision |
+| `features/hackathon/` | Public calendar and cards, the event page, the image lightbox, description rendering, the Register action with its application form, the team board with create/edit, join requests and leader decisions, the dedicated team workspace page (inline encrypted chat inbox plus team dossier and a todo board with categories, tasks, and member assignments; a `todo.assigned` link scrolls to and highlights the referenced task), the nav Teams quick-access list of joined teams, and the `Your application` page that shows the organiser's decision |
 | `features/admin/` | Dashboard, create and edit forms, sponsor picker, image and background fields, the event ledger, the applications drawer, the registrations page with status filtering and applicant avatars, and the themed accept/reject confirm dialog |
-| `features/chat/` | Browser device keys and Web Crypto helpers, IndexedDB key storage, the nav chat inbox (separate from notifications), draggable and resizable floating chat windows, localStorage transcript/read cache, member presence roster and green online dots, cursor paginated and infinite-scroll encrypted transcript, composer with a searchable emoji panel, `:shortcode:` emoji decoding, and a scroll-loading GIPHY GIF picker with encrypted GIF messages, chat avatar with team-name initials fallback, leader-only avatar upload, and leader/member chat actions |
+| `features/chat/` | Browser device keys and Web Crypto helpers, IndexedDB key storage, the nav chat inbox (separate from notifications), draggable and resizable floating chat windows, the shared conversation panel also embedded in the team workspace page, localStorage transcript/read cache, member presence roster and green online dots, cursor paginated and infinite-scroll encrypted transcript, composer with a searchable emoji panel, `:shortcode:` emoji decoding, and a scroll-loading GIPHY GIF picker with encrypted GIF messages, chat avatar with team-name initials fallback, leader-only avatar upload, and leader/member chat actions |
 | `features/messages/` | The global message store (action receipts plus incoming chat message toasts), its 0.5-second FIFO queue, and the animated stack |
 | `features/notifications/` | The unread inbox API, the bell panel (rendered in a portal so the page cannot clip or paint over it), the queued arrival toaster, the read marks, and the realtime notification socket hooks |
 | `lib/` | `apiFetch` (Bearer token plus one refresh on `401`), session API, Better Auth client, query client, error mapping, description parser, date formatting, validation rules, shared realtime socket, delayed toast queue, and bundled alert sounds |
@@ -113,8 +114,9 @@ Routes:
 | Path | Access | Screen |
 | --- | --- | --- |
 | `/` | signed in | Home: product explanation and calendar |
-| `/hackathon?id=<eventId>` | public | Event page, with the accepted participants list (avatars and points), Register (an application form) for signed in participants, and the teams board (create, edit, request to join, leader decisions, encrypted team chat) |
+| `/hackathon?id=<eventId>` | public | Event page, with the accepted participants list (avatars and points), Register (an application form) for signed in participants, and the teams board (create, edit, request to join, leader decisions; joined team cards link to the team workspace) |
 | `/hackathon/your-application?id=<eventId>` | signed in | The caller's application: status, message, and the rejection reason when there is one |
+| `/hackathon/team?id=<eventId>&teamId=<teamId>` | signed in approved team member | Dedicated team workspace: team dossier (title, description, leader, roster, leader edit and join requests), the todo board, and the end-to-end encrypted team chat inbox; the leader can open the team chat from here when it does not exist yet. Optional `categoryId` and `taskId` params from a `todo.assigned` notification scroll to and highlight that task |
 | `/profile` | signed in | Account profile: current details, avatar crop-and-upload, and display-name editing (the nav account name links here) |
 | `/admin/dashboard` | admin | Event ledger |
 | `/admin/dashboard/hackathon/create` | admin | Create event |
@@ -132,7 +134,8 @@ and `PrismaService` owns persistence.
 | `auth/` | Mounts Better Auth at `/auth`, sends verification and reset mail through the queue |
 | `auth/session/` | Mints the 15 minute access and 7 day refresh JWTs, sets cookies, guards routes, serves `/session/*` |
 | `events/` | Public event reads, registration status, applications, sponsor and event writes |
-| `teams/` | Team listing, creation, leader editing, join requests (notifying the leader with the requester `userId`) and leader accept/reject decisions |
+| `teams/` | Team listing, creation, leader editing, join requests (notifying the leader with the requester `userId`), leader accept/reject decisions, and the signed in caller's approved team summaries across events for the nav |
+| `todos/` | Team todo categories and tasks with member assignments: leader-only create/edit/delete of categories and tasks, leader-only assign/unassign of approved members, task status transitions, and a `todo.assigned` notification to the assignee |
 | `chat/` | One encrypted channel per team, browser device public keys, per-device wrapped group-key epochs, ciphertext messages, chat-only notices/inbox, realtime broadcasts, leader-only avatar upload |
 | `admin/` | `@Roles(['admin'])` controllers for events, sponsors, companies, applications, ping |
 | `uploads/` | Multipart image upload under multer, writes event images to `bucket/event_images/` and avatars to `bucket/avatar/` |
@@ -160,12 +163,23 @@ There is no global route prefix.
 | `GET` | `/events/:id/registration` | signed in | `{ registered, registeredAt, open }` |
 | `GET` | `/events/:id/registration/details` | signed in | The caller's application, with `status` and `reasonForRejection` |
 | `POST` | `/events/:id/registrations` | signed in | Apply with a required message; `409` if already applied |
+| `GET` | `/teams/mine` | signed in | Approved teams across published and completed events with event title/status, role, and `chatChannelId`, for the nav quick-access list |
 | `GET` | `/events/:eventId/teams` | public | Teams of a public event with leader and approved members |
 | `GET` | `/events/:eventId/teams/mine` | signed in | The caller's team (with pending requests if leader), pending request, or neither |
 | `POST` | `/events/:eventId/teams` | signed in accepted participant | Create a team; `409` if already in/requested a team or duplicate name |
 | `PATCH` | `/events/:eventId/teams/:teamId` | team leader | Partial edit of `name`, `title`, `additionalMessage` |
 | `POST` | `/events/:eventId/teams/:teamId/join` | signed in accepted participant | Request to join; `409` if already in/requested a team |
 | `PATCH` | `/events/:eventId/teams/:teamId/requests/:requestId` | team leader | Decide a join request with `{ action: 'accept' \| 'reject' }` |
+| `GET` | `/events/:eventId/teams/:teamId/todos/categories` | approved team member | Every todo category of the team with its tasks and assignments |
+| `POST` | `/events/:eventId/teams/:teamId/todos/categories` | team leader | Create a category; `409` for duplicate name |
+| `PATCH` | `/events/:eventId/teams/:teamId/todos/categories/:categoryId` | team leader | Rename a category |
+| `DELETE` | `/events/:eventId/teams/:teamId/todos/categories/:categoryId` | team leader | Delete a category and its tasks |
+| `GET` | `/events/:eventId/teams/:teamId/todos` | approved team member | Every task of the team grouped under its category |
+| `POST` | `/events/:eventId/teams/:teamId/todos` | team leader | Create a task inside a category |
+| `PATCH` | `/events/:eventId/teams/:teamId/todos/:taskId` | team leader | Update a task's title, description, or status |
+| `DELETE` | `/events/:eventId/teams/:teamId/todos/:taskId` | team leader | Delete a task and its assignments |
+| `POST` | `/events/:eventId/teams/:teamId/todos/:taskId/assignments` | team leader | Assign an approved team member to a task; notifies the assignee |
+| `DELETE` | `/events/:eventId/teams/:teamId/todos/:taskId/assignments/:userId` | team leader | Remove a member's assignment to a task |
 | `POST` | `/chat/devices` | signed in | Register or refresh this browser's public chat device key `{ id, publicKey }`; `409` for another account or a changed key |
 | `GET` | `/chat/channels` | signed in | Approved team chats for the caller with each channel's latest message metadata and `canWrite` |
 | `GET` | `/chat/notices` | signed in | Unread chat-only notices (channel opened, added to an existing channel) plus `unreadCount`; separate from `/notifications` |
@@ -244,6 +258,9 @@ survives route changes while the shell is mounted and is released when the last 
 | `HackathonEvent` | Title, description, schedule, deadline, location, images, status |
 | `Company` | A sponsor organisation |
 | `Sponsor` | Joins a `Company` to an event with a tier and contribution |
+| `TodoCategory` | A labelled bucket of tasks for one team; unique name per team (case-insensitive) |
+| `TodoTask` | One task inside a category: `title`, optional `description`, `status` (`TODO`/`IN_PROGRESS`/`DONE`), and assigned members |
+| `TodoAssignment` | One member assigned to one task; unique `(taskId, userId)`, records who assigned it and when |
 
 Event status is `DRAFT`, `PUBLISHED`, `COMPLETED`, or `CANCELLED`. Only `PUBLISHED` and
 `COMPLETED` are visible to visitors. Whether registration is open is decided on the server's
@@ -260,6 +277,11 @@ highlights that pending request. Accepting or rejecting the request sends the re
 When the team already has a chat channel, accepting the request also creates a chat-only
 `ADDED_TO_CHANNEL` notice for the new member and broadcasts it on the chat stream; a notice
 failure is logged without undoing the approval.
+A team's todo board lives on the same workspace page: categories hold tasks, each task can be
+assigned to multiple approved members, and the leader manages categories, tasks, and assignments.
+A `todo.assigned` notification goes to the assignee with a deep link back to the team page
+(`/hackathon/team?id=...&teamId=...&categoryId=...&taskId=...`); opening it scrolls to and
+highlights that task.
 
 A team's chat is created by its leader while the event is `PUBLISHED`; the unique `ChatChannel.teamId`
 enforces one channel per team, and there are no direct messages or direct channels. Approved team
@@ -273,10 +295,18 @@ only public device keys, wrapped keys, IVs, and ciphertext. A new device that la
 epoch's key publishes a fresh epoch for every approved device so it can join the conversation
 without reading older messages. Reads stay available after the event closes, but new epochs and
 messages are refused; the UI becomes read-only. Channel creation and approval of a member into an
-existing channel produce chat-only notices, never normal notifications. The nav chat icon opens a
-separate chat list (latest unread message, or `4+ new messages` when more are waiting) and each
-chat opens in a draggable, resizable popup whose default size is also its minimum; a notice click
-opens the popup at that default size. Decrypted messages and read markers live in localStorage per
+existing channel produce chat-only notices, never normal notifications. Clicking a joined team
+card on `/hackathon` opens `/hackathon/team?id=...&teamId=...`, a dedicated workspace with the
+team dossier beside the inline encrypted conversation plus a todo board of categories, tasks,
+and member assignments; the leader can create the team chat there
+when it has not been opened yet, and direct links to another team show a not-your-team state.
+Signed in users also get a **Teams** button in the nav bar; it opens a panel listing all approved
+joined teams across public and completed events with their event, role, and chat state, and each
+row links to that team's workspace. The panel loads its list when opened, marks the current team,
+and has loading, empty, and error states.
+The nav chat icon opens a separate chat list (latest unread message, or `4+ new messages` when
+more are waiting) and each chat opens in a draggable, resizable popup whose default size is also
+its minimum; a notice click opens the popup at that default size. Decrypted messages and read markers live in localStorage per
 account (`team-chat:local:v1:<userId>`), so older local history is merged with fresh server pages
 and unread state survives reloads. See spec 0008 for the protocol, limits, and trust boundary.
 
@@ -364,8 +394,8 @@ npm run build
 ## Documentation
 
 - `server/docs/specs/` holds numbered design records: auth, tokens (including profile and
-  avatar), events and sponsors, async email, event registrations, notifications, teams, and team
-  chat. Update the relevant spec when behavior changes.
+  avatar), events and sponsors, async email, event registrations, notifications, teams, team
+  todos, and team chat. Update the relevant spec when behavior changes.
 - `server/docs/scope/scope.md` is the feature checklist.
 - `AGENTS.md`, `client/AGENTS.md`, and `server/AGENTS.md` are the working rules for each
   package. Read the one that matches the code before editing.

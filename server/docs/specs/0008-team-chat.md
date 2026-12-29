@@ -109,6 +109,25 @@ are enough for a group-key protocol, so no new client dependency is required.
   size. The chat list shows the latest unread message, or `4+ new messages` when four or more are
   waiting. Popups belong to the signed in account and are cleared when that account signs out or
   switches.
+- **Team workspace page**: clicking a joined team card on `/hackathon` opens
+  `/hackathon/team?id=<eventId>&teamId=<teamId>` (signed in only). The page shows the team dossier
+  (title, description, event link, leader, approved roster, chat state, leader-only edit and join
+  request decisions) beside the same inline `ChatConversation` used by popups, without the popup
+  shell or close button. Only an approved member of that team may open it; pending requests and
+  other teams get a clear status screen with a link back to the event. When the team has no chat
+  channel yet, the page explains the state and shows **Create team chat** only to its leader while
+  the event is `PUBLISHED`. No server route or storage change is needed: the page reuses
+  `GET /events/:eventId/teams/mine` and the existing chat state/epochs/messages endpoints, so
+  encryption, join-time filtering, presence, pagination, cache, optimistic sends, and rate limits
+  stay exactly the same.
+- **Nav quick-access team list**: signed in users see a **Teams** button in the nav bar beside
+  Workspace. It opens a portal panel backed by `GET /teams/mine`, which returns the caller's
+  approved teams across `PUBLISHED` and `COMPLETED` events (pending requests and hidden events are
+  excluded) with each team's name, title, event title/status, caller role, and `chatChannelId`.
+  Rows link to `/hackathon/team?id=<eventId>&teamId=<teamId>` and mark the current team; the panel
+  fetches when opened and shows loading, empty, and retry states. Team mutations invalidate the
+  shared team query prefix so the list refreshes after create, edit, join decisions, or chat
+  creation.
 - **Local cache**: decrypted messages and per-channel read markers are stored per account in
   `localStorage` under `team-chat:local:v1:<userId>` (latest 400 messages per channel). Fresh server
   pages are merged with older local messages by id and ordered by `(createdAt, id)`; a cached
@@ -151,6 +170,7 @@ Migrations: `20261225120000_add_team_chat`, `20261225150000_add_chat_notices`, `
 
 | Endpoint | Method | Auth | Notes |
 |---|---|---|---|
+| `/teams/mine` | GET | signed in | Approved teams across `PUBLISHED` and `COMPLETED` events with event title/status, caller role, and `chatChannelId`, newest membership first; backs the nav quick-access list |
 | `/chat/devices` | POST | signed in | Body `{ id, publicKey: { kty: 'EC', crv: 'P-256', x, y } }`; idempotent refresh for the same user and key; `409` for another account or a changed key |
 | `/chat/channels` | GET | signed in | Approved team chats for the caller with team/event titles, `canWrite`, and latest message metadata |
 | `/chat/notices` | GET | signed in | Unread chat-only notices newest first plus `unreadCount` |
@@ -186,14 +206,19 @@ Realtime events on the existing authenticated socket:
   reconnect attempt. `lib/toast-queue.ts` provides the shared FIFO gate (2 seconds for
   notifications, 0.5 seconds for messages), and `lib/alert-sounds.ts` plays the bundled WAV alerts
   from `/assets/sounds/` and enforces the message-alert spam timeout.
-- Team cards show **Create team chat** only for a published event's own-team leader when
-  `chatChannelId` is null; once a channel exists, approved members see **Open team chat**, which
-  stays available for read-only history after the event closes.
+- A joined team card is a stretched link with **Open team** into `/hackathon/team`, while its
+  **Edit team** button stays a separate control. The workspace page hosts the team dossier and
+  inline conversation; its chat area shows **Create team chat** only for a published event's
+  leader when `chatChannelId` is null, and once a channel exists it stays available for read-only
+  history after the event closes.
+- The nav **Teams** button (`TeamsNavButton`) opens the same teams across events as a compact
+  switcher; it fetches `/teams/mine` on open, closes on outside click, Escape, or row selection,
+  and keeps the panel in a portal so page stages cannot clip it.
 - The chat icon shows unread chat channels/notices and opens a separate inbox listing chat notices
   and approved team chats. Rows decrypt the latest server page into the local cache on demand and
   show the latest unread message or `4+ new messages`; normal notifications never appear there.
   Clicking a row opens or focuses its popup; clicking a notice marks it read first.
-- The popup shows a loading state while the device key registers and messages decrypt, an error
+- The conversation panel (in a popup or embedded on the team workspace page) shows a loading state while the device key registers and messages decrypt, an error
   state with retry when the device or chat cannot be unlocked, an empty state, locked placeholders
   for messages this device cannot decrypt, an `${onlineCount} online` / `Connecting…` header pill,
   and a read-only note with no composer once the event is closed. A member roster under the header

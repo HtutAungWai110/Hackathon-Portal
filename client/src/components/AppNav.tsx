@@ -2,6 +2,7 @@ import { Link, NavLink, useNavigate } from 'react-router';
 import { authErrorMessage } from '../lib/auth-error';
 import { useSession, useSignOut } from '../features/auth/session';
 import { ChatBell } from '../features/chat/ChatBell';
+import { TeamsNavButton } from '../features/hackathon/TeamsNavButton';
 import { NotificationsBell } from '../features/notifications/NotificationsBell';
 import { PROFILE_PATH } from '../features/profile/paths';
 import './AppNav.css';
@@ -45,6 +46,7 @@ export function AppNav() {
           <NavLink className={linkClass} to="/" end>
             Workspace
           </NavLink>
+          {user !== null ? <TeamsNavButton userId={user.id} /> : null}
           {user?.role === 'admin' ? (
             <NavLink className={linkClass} to="/admin/dashboard">
               Admin

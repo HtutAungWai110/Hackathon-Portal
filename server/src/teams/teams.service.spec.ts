@@ -230,6 +230,81 @@ describe('TeamsService', () => {
     });
   });
 
+  describe('listMine', () => {
+    it('returns approved team summaries across public and finished events', async () => {
+      prisma.teamMember.findMany.mockResolvedValue([
+        {
+          role: 'LEADER',
+          team: {
+            id: 'team_1',
+            eventId: 'event_1',
+            name: 'Night Owls',
+            title: 'Transit planner',
+            chatChannel: { id: 'chat_1' },
+            event: { title: 'NexusForge 2026', status: 'PUBLISHED' },
+          },
+        },
+        {
+          role: 'MEMBER',
+          team: {
+            id: 'team_2',
+            eventId: 'event_2',
+            name: 'Second Wind',
+            title: 'Solar tracker',
+            chatChannel: null,
+            event: { title: 'Winter Build', status: 'COMPLETED' },
+          },
+        },
+      ]);
+
+      await expect(service.listMine('user_1')).resolves.toEqual([
+        {
+          id: 'team_1',
+          eventId: 'event_1',
+          eventTitle: 'NexusForge 2026',
+          eventStatus: 'PUBLISHED',
+          name: 'Night Owls',
+          title: 'Transit planner',
+          role: 'LEADER',
+          chatChannelId: 'chat_1',
+        },
+        {
+          id: 'team_2',
+          eventId: 'event_2',
+          eventTitle: 'Winter Build',
+          eventStatus: 'COMPLETED',
+          name: 'Second Wind',
+          title: 'Solar tracker',
+          role: 'MEMBER',
+          chatChannelId: null,
+        },
+      ]);
+      expect(prisma.teamMember.findMany).toHaveBeenCalledWith({
+        where: {
+          userId: 'user_1',
+          status: 'APPROVED',
+          team: { event: { status: { in: ['PUBLISHED', 'COMPLETED'] } } },
+        },
+        orderBy: [{ createdAt: 'desc' }, { id: 'asc' }],
+        select: expect.anything(),
+      });
+    });
+
+    it('excludes pending requests and hidden events from the nav list', async () => {
+      prisma.teamMember.findMany.mockResolvedValue([]);
+
+      await expect(service.listMine('user_1')).resolves.toEqual([]);
+      expect(prisma.teamMember.findMany).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: expect.objectContaining({
+            userId: 'user_1',
+            status: 'APPROVED',
+          }),
+        }),
+      );
+    });
+  });
+
   describe('create', () => {
     beforeEach(() => {
       prisma.hackathonEvent.findUnique.mockResolvedValue({ status: 'PUBLISHED' });

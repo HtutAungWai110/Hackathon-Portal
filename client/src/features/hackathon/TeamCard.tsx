@@ -1,4 +1,6 @@
+import { Link } from 'react-router';
 import { UserAvatar } from '../../components/UserAvatar';
+import { teamPath } from './paths';
 import type { TeamDetail } from './team-api';
 
 type TeamCardProps = {
@@ -8,39 +10,33 @@ type TeamCardProps = {
   isLeader: boolean;
   /** Leader of a published event; completed events are read-only. */
   canEdit: boolean;
-  /** Own team's single chat exists; approved members can open it any time. */
-  canOpenChat: boolean;
-  /** Published event's leader has not opened the team's chat channel yet. */
-  canCreateChat: boolean;
-  creatingChat: boolean;
   canJoin: boolean;
   joining: boolean;
   onJoin: (teamId: string) => void;
   onEdit: () => void;
-  onOpenChat: () => void;
-  onCreateChat: () => void;
 };
 
-/** One recruiting team as the event page lists it. */
+/**
+ * One recruiting team as the event page lists it. A joined team card is a
+ * stretched link into its workspace; the edit button stays above the link so
+ * both actions keep their own focus and click targets.
+ */
 export function TeamCard({
   team,
   isOwnTeam,
   isLeader,
   canEdit,
-  canOpenChat,
-  canCreateChat,
-  creatingChat,
   canJoin,
   joining,
   onJoin,
   onEdit,
-  onOpenChat,
-  onCreateChat,
 }: TeamCardProps) {
   return (
     <article
       className={
-        isOwnTeam ? 'team-card team-card--own' : 'team-card'
+        isOwnTeam
+          ? 'team-card team-card--own team-card--linked'
+          : 'team-card'
       }
     >
       <header className="team-card__head">
@@ -67,24 +63,14 @@ export function TeamCard({
               Edit team
             </button>
           ) : null}
-          {canOpenChat ? (
-            <button
-              className="button button--ghost team-card__action"
-              type="button"
-              onClick={onOpenChat}
+          {isOwnTeam ? (
+            <Link
+              className="button button--ghost team-card__action team-card__link"
+              to={teamPath(team.eventId, team.id)}
+              aria-label={`Open ${team.name} team workspace`}
             >
-              Open team chat
-            </button>
-          ) : null}
-          {canCreateChat ? (
-            <button
-              className="button button--primary team-card__action"
-              type="button"
-              disabled={creatingChat}
-              onClick={onCreateChat}
-            >
-              {creatingChat ? 'Creating chat…' : 'Create team chat'}
-            </button>
+              Open team
+            </Link>
           ) : null}
           {canJoin ? (
             <button

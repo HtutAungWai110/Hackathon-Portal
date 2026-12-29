@@ -5,6 +5,7 @@ import {
   createTeam,
   decideTeamRequest,
   getMyTeam,
+  listMyTeams,
   listTeams,
   requestToJoinTeam,
   teamKeys,
@@ -33,6 +34,21 @@ export function useMyTeam(eventId: string, userId: string | null) {
     queryKey: teamKeys.mine(eventId, userId),
     queryFn: () => getMyTeam(eventId),
     enabled: userId !== null && eventId.length > 0,
+    retry: false,
+  });
+}
+
+/**
+ * The signed in caller's approved teams across events, for the nav switcher.
+ * It waits until the menu opens so a page view does not add a request, and
+ * team mutations invalidate it through the shared `event-teams` prefix.
+ */
+export function useMyTeams(userId: string | null, enabled: boolean) {
+  return useQuery({
+    queryKey: teamKeys.myTeams(userId),
+    queryFn: () => listMyTeams(),
+    enabled: userId !== null && enabled,
+    staleTime: 30_000,
     retry: false,
   });
 }

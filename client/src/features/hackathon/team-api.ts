@@ -43,6 +43,18 @@ export type MyTeamState = {
   } | null;
 };
 
+/** The slim team row behind the nav quick-access list. */
+export type MyTeamSummary = {
+  id: string;
+  eventId: string;
+  eventTitle: string;
+  eventStatus: 'PUBLISHED' | 'COMPLETED';
+  name: string;
+  title: string;
+  role: 'LEADER' | 'MEMBER';
+  chatChannelId: string | null;
+};
+
 export type TeamInput = {
   name: string;
   title: string;
@@ -57,6 +69,8 @@ export const teamKeys = {
   /** Scoped by user: pending requests and membership are private to one account. */
   mine: (eventId: string, userId: string | null) =>
     ['event-teams', eventId, 'mine', userId] as const,
+  myTeams: (userId: string | null) =>
+    ['event-teams', 'my-teams', userId] as const,
 };
 
 export function listTeams(eventId: string): Promise<TeamDetail[]> {
@@ -69,6 +83,10 @@ export function getMyTeam(eventId: string): Promise<MyTeamState> {
   return apiFetch<MyTeamState>(
     `/events/${encodeURIComponent(eventId)}/teams/mine`,
   );
+}
+
+export function listMyTeams(): Promise<MyTeamSummary[]> {
+  return apiFetch<MyTeamSummary[]>('/teams/mine');
 }
 
 export function createTeam(

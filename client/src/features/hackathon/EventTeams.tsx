@@ -2,8 +2,6 @@ import { useEffect, useRef, useState } from 'react';
 import { UserAvatar } from '../../components/UserAvatar';
 import { authErrorMessage } from '../../lib/auth-error';
 import { formatMoment } from '../../lib/event-display';
-import { useChatWindowStore } from '../chat/chat-window-store';
-import { useCreateTeamChat } from '../chat/use-chat';
 import type { HackathonStatus } from './hackathon-api';
 import { TeamCard } from './TeamCard';
 import { TeamFormDialog } from './TeamFormDialog';
@@ -54,13 +52,8 @@ export function EventTeams({
   const updateTeam = useUpdateTeam(eventId, eventTitle);
   const joinTeam = useRequestToJoinTeam(eventId, eventTitle);
   const decideTeamRequest = useDecideTeamRequest(eventId);
-  const createTeamChat = useCreateTeamChat(eventId);
-  const openChatWindow = useChatWindowStore((state) => state.open);
 
   const [formState, setFormState] = useState<FormState | null>(null);
-  const [creatingChatTeamId, setCreatingChatTeamId] = useState<string | null>(
-    null,
-  );
   const [joiningTeamId, setJoiningTeamId] = useState<string | null>(null);
   const [decidingRequestId, setDecidingRequestId] = useState<string | null>(
     null,
@@ -221,49 +214,6 @@ export function EventTeams({
     }
   }
 
-  function openTeamChat(team: TeamDetail) {
-    if (viewerId === null || team.chatChannelId === null) {
-      return;
-    }
-    openChatWindow({
-      ownerId: viewerId,
-      eventId,
-      teamId: team.id,
-      teamName: team.name,
-      channelId: team.chatChannelId,
-      canWrite: status === 'PUBLISHED',
-    });
-  }
-
-  async function createChatForTeam(team: TeamDetail) {
-    if (
-      viewerId === null ||
-      team.chatChannelId !== null ||
-      creatingChatTeamId !== null
-    ) {
-      return;
-    }
-    setCreatingChatTeamId(team.id);
-    try {
-      const channel = await createTeamChat.mutateAsync({
-        teamId: team.id,
-        teamName: team.name,
-      });
-      openChatWindow({
-        ownerId: viewerId,
-        eventId,
-        teamId: team.id,
-        teamName: team.name,
-        channelId: channel.id,
-        canWrite: status === 'PUBLISHED',
-      });
-    } catch {
-      // The card action and global message queue report the reason.
-    } finally {
-      setCreatingChatTeamId(null);
-    }
-  }
-
   async function decide(requestId: string, action: 'accept' | 'reject') {
     if (myTeam === null) {
       return;
@@ -384,14 +334,6 @@ export function EventTeams({
                   isOwnTeam={isOwnTeam}
                   isLeader={isOwnTeam && isLeader}
                   canEdit={status === 'PUBLISHED' && isOwnTeam && isLeader}
-                  canOpenChat={isOwnTeam && team.chatChannelId !== null}
-                  canCreateChat={
-                    status === 'PUBLISHED' &&
-                    isOwnTeam &&
-                    isLeader &&
-                    team.chatChannelId === null
-                  }
-                  creatingChat={creatingChatTeamId === team.id}
                   canJoin={canJoinAny && !isOwnTeam}
                   joining={joiningTeamId === team.id}
                   onJoin={(teamId) => {
@@ -401,12 +343,6 @@ export function EventTeams({
                     if (myTeam !== null) {
                       openEdit(myTeam);
                     }
-                  }}
-                  onOpenChat={() => {
-                    openTeamChat(team);
-                  }}
-                  onCreateChat={() => {
-                    void createChatForTeam(team);
                   }}
                 />
               </li>
@@ -418,12 +354,6 @@ export function EventTeams({
       {joinTeam.error !== null ? (
         <p className="event-teams__alert" role="alert">
           {authErrorMessage(joinTeam.error)}
-        </p>
-      ) : null}
-
-      {createTeamChat.error !== null ? (
-        <p className="event-teams__alert" role="alert">
-          {authErrorMessage(createTeamChat.error)}
         </p>
       ) : null}
 

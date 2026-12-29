@@ -21,6 +21,8 @@ const MAX_MESSAGE_LENGTH = 2_000;
 
 type ChatComposerProps = {
   error: string | null;
+  /** Embedded conversations leave focus alone so the page does not jump. */
+  autoFocus?: boolean;
   onSend: (message: OutgoingChatMessage) => Promise<unknown>;
   /** Tells the conversation to render an optimistic ghost message right away. */
   onGhostSend?: (message: OutgoingChatMessage) => string;
@@ -39,6 +41,7 @@ type ComposerValues = {
  */
 export function ChatComposer({
   error,
+  autoFocus = true,
   onSend,
   onGhostSend,
   onGhostRemove,
@@ -135,7 +138,7 @@ export function ChatComposer({
         rows={2}
         maxLength={MAX_MESSAGE_LENGTH}
         placeholder="Write to your team…"
-        autoFocus
+        autoFocus={autoFocus}
         {...form.register('text', {
           required: 'Write a message first.',
           validate: (value) =>

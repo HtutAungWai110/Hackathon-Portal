@@ -18,8 +18,13 @@ import {
   EDIT_HACKATHON_PATH,
   REGISTRATIONS_PATH,
 } from '../features/admin/paths';
-import { HACKATHON_PATH, YOUR_APPLICATION_PATH } from '../features/hackathon/paths';
+import {
+  HACKATHON_PATH,
+  TEAM_PATH,
+  YOUR_APPLICATION_PATH,
+} from '../features/hackathon/paths';
 import { HackathonDetailPage } from '../features/hackathon/HackathonDetailPage';
+import { TeamPage } from '../features/hackathon/TeamPage';
 import { YourApplicationPage } from '../features/hackathon/YourApplicationPage';
 import { HomePage } from '../features/home/HomePage';
 import { ProfilePage } from '../features/profile/ProfilePage';
@@ -48,6 +53,14 @@ export const router = createBrowserRouter([
         element: (
           <RequireSession>
             <YourApplicationPage />
+          </RequireSession>
+        ),
+      },
+      {
+        path: TEAM_PATH,
+        element: (
+          <RequireSession>
+            <TeamPage />
           </RequireSession>
         ),
       },

@@ -53,6 +53,24 @@ type PendingRequestRow = Prisma.TeamMemberGetPayload<{
   select: typeof PENDING_REQUEST_SELECT;
 }>;
 
+const TEAM_SUMMARY_SELECT = {
+  role: true,
+  team: {
+    select: {
+      id: true,
+      eventId: true,
+      name: true,
+      title: true,
+      chatChannel: { select: { id: true } },
+      event: { select: { title: true, status: true } },
+    },
+  },
+} satisfies Prisma.TeamMemberSelect;
+
+type TeamSummaryRow = Prisma.TeamMemberGetPayload<{
+  select: typeof TEAM_SUMMARY_SELECT;
+}>;
+
 /** A person as team endpoints expose them; no email leaves these routes. */
 export type TeamPerson = {
   id: string;
@@ -92,6 +110,17 @@ export type MyTeamResponse = {
   } | null;
 };
 
+export type MyTeamSummary = {
+  id: string;
+  eventId: string;
+  eventTitle: string;
+  eventStatus: 'PUBLISHED' | 'COMPLETED';
+  name: string;
+  title: string;
+  role: 'LEADER' | 'MEMBER';
+  chatChannelId: string | null;
+};
+
 export type JoinTeamResponse = {
   teamId: string;
   teamName: string;
@@ -125,6 +154,20 @@ function mapPendingRequest(row: PendingRequestRow): TeamRequest {
     name: row.user.name,
     image: row.user.image,
     requestedAt: row.createdAt,
+  };
+}
+
+function mapTeamSummary(row: TeamSummaryRow): MyTeamSummary {
+  return {
+    id: row.team.id,
+    eventId: row.team.eventId,
+    eventTitle: row.team.event.title,
+    eventStatus:
+      row.team.event.status === 'COMPLETED' ? 'COMPLETED' : 'PUBLISHED',
+    name: row.team.name,
+    title: row.team.title,
+    role: row.role,
+    chatChannelId: row.team.chatChannel?.id ?? null,
   };
 }
 
@@ -227,6 +270,24 @@ export class TeamsService {
     }
 
     return { team: { ...team, pendingRequests }, pending: null };
+  }
+
+  /**
+   * Every approved team the caller belongs to on a public event, newest
+   * membership first. Pending requests and hidden events are left out, so the
+   * nav list only links to workspaces the caller can actually open.
+   */
+  async listMine(userId: string): Promise<MyTeamSummary[]> {
+    const rows = await this.prisma.teamMember.findMany({
+      where: {
+        userId,
+        status: 'APPROVED',
+        team: { event: { status: { in: [...PUBLIC_STATUSES] } } },
+      },
+      orderBy: [{ createdAt: 'desc' }, { id: 'asc' }],
+      select: TEAM_SUMMARY_SELECT,
+    });
+    return rows.map(mapTeamSummary);
   }
 
   /**
