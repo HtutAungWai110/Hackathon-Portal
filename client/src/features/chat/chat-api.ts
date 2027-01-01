@@ -1,4 +1,5 @@
 import { apiFetch } from '../../lib/api-client';
+import type { ChatAttachments } from './chat-payload';
 
 /** The normalized public half of a browser's P-256 ECDH chat key. */
 export type ChatPublicKey = {
@@ -52,6 +53,7 @@ export type ChatMessage = {
   epochId: string;
   iv: string;
   ciphertext: string;
+  filePath: string[];
   createdAt: string;
   sender: {
     id: string;
@@ -130,6 +132,7 @@ export type SendMessageInput = {
   epochId: string;
   iv: string;
   ciphertext: string;
+  filePath?: string[];
 };
 
 export const chatKeys = {
@@ -245,6 +248,28 @@ export function uploadChatAvatar(
   const formData = new FormData();
   formData.append('image', file);
   return apiFetch<ChatChannel>(`${chatPath(eventId, teamId)}/avatar`, {
+    method: 'POST',
+    body: formData,
+  });
+}
+
+/**
+ * Upload images and other files in one multipart request. Each picker group
+ * has its own field so the server can validate and return them grouped.
+ */
+export function uploadChatAttachments(
+  eventId: string,
+  teamId: string,
+  input: { images: File[]; files: File[] },
+): Promise<ChatAttachments> {
+  const formData = new FormData();
+  for (const file of input.images) {
+    formData.append('images', file);
+  }
+  for (const file of input.files) {
+    formData.append('files', file);
+  }
+  return apiFetch<ChatAttachments>(`${chatPath(eventId, teamId)}/attachments`, {
     method: 'POST',
     body: formData,
   });

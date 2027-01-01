@@ -7,6 +7,7 @@ import {
   Post,
   Query,
   UploadedFile,
+  UploadedFiles,
   UseInterceptors,
 } from '@nestjs/common';
 import { CurrentUser } from '../auth/session/current-user.decorator.js';
@@ -17,8 +18,13 @@ import { ChatStateQueryDto } from './dto/chat-state-query.dto.js';
 import { CreateChatEpochDto } from './dto/create-chat-epoch.dto.js';
 import { SendChatMessageDto } from './dto/send-chat-message.dto.js';
 import { WithArcjetRouteRateLimit } from '../arcjet-protection.guard.js';
-import { FileInterceptor } from '@nestjs/platform-express';
-import { avatarMulterOptions } from '../uploads/uploads.multer.js';
+import { FileFieldsInterceptor, FileInterceptor } from '@nestjs/platform-express';
+import {
+  avatarMulterOptions,
+  chatAttachmentMulterOptions,
+  MAX_CHAT_FILES,
+  MAX_CHAT_IMAGES,
+} from '../uploads/uploads.multer.js';
 
 /**
  * One encrypted chat channel per team. Every route is signed in and the
@@ -105,5 +111,35 @@ export class ChatController {
       user.id,
       file.filename,
     );
+  }
+
+  @Post('attachments')
+  // Images and other files are separate multipart fields but land in one
+  // bucket folder, so a message can group multiple uploads at once.
+  @UseInterceptors(
+    FileFieldsInterceptor(
+      [
+        { name: 'images', maxCount: MAX_CHAT_IMAGES },
+        { name: 'files', maxCount: MAX_CHAT_FILES },
+      ],
+      chatAttachmentMulterOptions(),
+    ),
+  )
+  uploadAttachments(
+    @Param('eventId') eventId: string,
+    @Param('teamId') teamId: string,
+    @CurrentUser() user: PublicUser,
+    @UploadedFiles()
+    files:
+      | {
+          images?: Express.Multer.File[];
+          files?: Express.Multer.File[];
+        }
+      | undefined,
+  ) {
+    return this.chat.uploadAttachments(eventId, teamId, user.id, {
+      images: files?.images ?? [],
+      files: files?.files ?? [],
+    });
   }
 }

@@ -360,6 +360,9 @@ model ChatMessage {
   epochId        String
   iv             String
   ciphertext     String
+  /// Bucket paths of files attached to this message. Multiple image uploads
+  /// are grouped in one message, so the column is a text array.
+  filePath       String[]     @default([]) @map("file_path")
   createdAt      DateTime     @default(now())
   channel        ChatChannel  @relation(fields: [channelId], references: [id], onDelete: Cascade)
   sender         User         @relation(fields: [senderId], references: [id], onDelete: Cascade)

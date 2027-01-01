@@ -1,4 +1,8 @@
+import { useState } from 'react';
+import { FileIcon } from 'lucide-react';
 import { UserAvatar } from '../../components/UserAvatar';
+import { apiAssetUrl } from '../../lib/api-config';
+import { ChatImageCarousel } from './ChatImageCarousel';
 import type { DecryptedChatMessage } from './use-chat';
 
 const MESSAGE_TIME = new Intl.DateTimeFormat(undefined, {
@@ -9,6 +13,16 @@ const MESSAGE_TIME = new Intl.DateTimeFormat(undefined, {
 function messageTime(value: string): string {
   const date = new Date(value);
   return Number.isNaN(date.getTime()) ? '' : MESSAGE_TIME.format(date);
+}
+
+function fileSize(bytes: number): string {
+  if (bytes < 1024) {
+    return `${bytes} B`;
+  }
+  if (bytes < 1024 * 1024) {
+    return `${Math.max(1, Math.round(bytes / 1024))} KB`;
+  }
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 }
 
 type ChatMessageRowProps = {
@@ -30,7 +44,9 @@ export function ChatMessageRow({
   senderOnline,
   isSending = false,
 }: ChatMessageRowProps) {
-  const { message, text, gif, decryptionFailed } = item;
+  const { message, text, gif, images, files, decryptionFailed } = item;
+  const [activeImage, setActiveImage] = useState<number | null>(null);
+  const hasAttachments = images.length > 0 || files.length > 0;
   const lockedCopy = decryptionFailed
     ? 'This message could not be decrypted on this device.'
     : 'Encrypted with a key from before this device joined.';
@@ -87,6 +103,62 @@ export function ChatMessageRow({
               referrerPolicy="no-referrer"
             />
           </div>
+        ) : hasAttachments ? (
+          <div className={`${bubbleClass} chat-message__bubble--attachments`}>
+            {images.length > 0 ? (
+              <div
+                className={
+                  images.length === 1
+                    ? 'chat-message__images chat-message__images--single'
+                    : 'chat-message__images'
+                }
+              >
+                {images.map((image, imageIndex) => (
+                  <button
+                    key={image.path}
+                    className="chat-message__image-link"
+                    type="button"
+                    title={`View ${image.name}`}
+                    aria-label={`View ${image.name}`}
+                    onClick={() => setActiveImage(imageIndex)}
+                  >
+                    <img
+                      className="chat-message__image"
+                      src={apiAssetUrl(image.path)}
+                      alt={image.name}
+                      loading="lazy"
+                      decoding="async"
+                    />
+                  </button>
+                ))}
+              </div>
+            ) : null}
+            {files.length > 0 ? (
+              <ul className="chat-message__files" aria-label="Attached files">
+                {files.map((file) => (
+                  <li key={file.path}>
+                    <a
+                      className="chat-message__file"
+                      href={apiAssetUrl(file.path)}
+                      target="_blank"
+                      rel="noreferrer"
+                      download={file.name}
+                    >
+                      <FileIcon aria-hidden="true" />
+                      <span className="chat-message__file-text">
+                        <span className="chat-message__file-name">
+                          {file.name}
+                        </span>
+                        <span className="chat-message__file-meta">
+                          {fileSize(file.size)}
+                        </span>
+                      </span>
+                    </a>
+                  </li>
+                ))}
+              </ul>
+            ) : null}
+          </div>
         ) : text !== null ? (
           <p className={bubbleClass}>
             {sending ? text : decryptionFailed ? lockedCopy : text}
@@ -97,6 +169,16 @@ export function ChatMessageRow({
           </p>
         )}
       </div>
+
+      {activeImage !== null && activeImage < images.length ? (
+        <ChatImageCarousel
+          images={images}
+          index={activeImage}
+          title={isOwn ? 'you' : message.sender.name}
+          onClose={() => setActiveImage(null)}
+          onNavigate={setActiveImage}
+        />
+      ) : null}
     </li>
   );
 }

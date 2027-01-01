@@ -22,6 +22,7 @@ import {
   useAssignMember,
   useUnassignMember,
 } from './use-todos';
+import { TodoAnalytics } from './TodoAnalytics';
 import { TodoCategory } from './TodoCategory';
 import { TodoCategoryDialog } from './TodoCategoryDialog';
 import { hackathonPath, teamPath } from './paths';
@@ -397,6 +398,8 @@ export function TeamPage() {
                         </button>
                       ) : null}
                     </div>
+
+                    <TodoAnalytics categories={categories.data} />
 
                     {categories.data.length > 0 ? (
                       <ul className="team-page__todos-list">

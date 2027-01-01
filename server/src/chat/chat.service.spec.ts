@@ -5,6 +5,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
+import { Readable } from 'node:stream';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { NotificationsGateway } from '../notifications/notifications.gateway.js';
 import { PrismaService } from '../prisma/prisma.service.js';
@@ -101,6 +102,7 @@ const MESSAGE_ROW = {
   epochId: 'epoch_1',
   iv: 'iv-value',
   ciphertext: 'cipher-value',
+  filePath: [],
   createdAt: new Date('2026-12-25T09:10:00.000Z'),
   sender: { id: 'user_1', name: 'Avery Jumps', image: null },
 };
@@ -144,11 +146,19 @@ describe('ChatService', () => {
   let service: ChatService;
   let prisma: PrismaMock;
   let emitToUsers: ReturnType<typeof vi.fn>;
-  let uploads: { avatarPublicUrl: ReturnType<typeof vi.fn> };
+  let uploads: {
+    avatarPublicUrl: ReturnType<typeof vi.fn>;
+    chatAttachmentPublicUrl: ReturnType<typeof vi.fn>;
+  };
 
   beforeEach(async () => {
     emitToUsers = vi.fn();
-    uploads = { avatarPublicUrl: vi.fn().mockReturnValue('http://localhost:3000/bucket/avatar/test.jpg') };
+    uploads = {
+      avatarPublicUrl: vi.fn().mockReturnValue('http://localhost:3000/bucket/avatar/test.jpg'),
+      chatAttachmentPublicUrl: vi
+        .fn()
+        .mockImplementation((filename: string) => `/bucket/chat_attachments/${filename}`),
+    };
     prisma = {
       hackathonEvent: { findUnique: vi.fn() },
       team: { findFirst: vi.fn() },
@@ -914,6 +924,7 @@ describe('ChatService', () => {
           epochId: 'epoch_1',
           iv: 'message-iv',
           ciphertext: 'message-ciphertext',
+          filePath: [],
         },
         select: expect.any(Object),
       });
@@ -960,6 +971,108 @@ describe('ChatService', () => {
         service.createMessage('event_1', 'team_1', 'user_2', input),
       ).rejects.toBeInstanceOf(ForbiddenException);
       expect(prisma.chatMessage.create).not.toHaveBeenCalled();
+    });
+
+    it('stores grouped attachment paths on the message', async () => {
+      const filePath = [
+        '/bucket/chat_attachments/1-image.png',
+        '/bucket/chat_attachments/2-image.jpg',
+      ];
+      prisma.chatMessage.create.mockResolvedValue({ ...MESSAGE_ROW, filePath });
+      await service.createMessage('event_1', 'team_1', 'user_1', {
+        ...input,
+        filePath,
+      });
+      expect(prisma.chatMessage.create).toHaveBeenCalledWith({
+        data: expect.objectContaining({ filePath }),
+        select: expect.any(Object),
+      });
+    });
+
+    it('rejects attachment paths outside the chat folder', async () => {
+      await expect(
+        service.createMessage('event_1', 'team_1', 'user_1', {
+          ...input,
+          filePath: ['/bucket/avatar/me.png'],
+        }),
+      ).rejects.toBeInstanceOf(BadRequestException);
+      expect(prisma.chatMessage.create).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('uploadAttachments', () => {
+    const uploadedFile = (
+      filename: string,
+      originalname: string,
+      mimetype: string,
+    ): Express.Multer.File => ({
+      fieldname: 'images',
+      originalname,
+      encoding: '7bit',
+      mimetype,
+      size: 512,
+      destination: '',
+      filename,
+      path: '',
+      buffer: Buffer.alloc(0),
+      stream: Readable.from([]),
+    });
+
+    beforeEach(() => {
+      prisma.hackathonEvent.findUnique.mockResolvedValue({ status: 'PUBLISHED' });
+      prisma.team.findFirst.mockResolvedValue({ id: 'team_1' });
+      prisma.teamMember.findUnique.mockResolvedValue({
+        teamId: 'team_1',
+        status: 'APPROVED',
+      });
+      prisma.chatChannel.findUnique.mockResolvedValue(CHANNEL_ROW);
+    });
+
+    it('stores images and other files under the chat attachments folder', async () => {
+      const image = uploadedFile('1-a.png', 'C:\\fakepath\\shot.png', 'image/png');
+      const doc = uploadedFile('2-b.pdf', 'brief.pdf', 'application/pdf');
+      await expect(
+        service.uploadAttachments('event_1', 'team_1', 'user_1', {
+          images: [image],
+          files: [doc],
+        }),
+      ).resolves.toEqual({
+        images: [
+          {
+            path: '/bucket/chat_attachments/1-a.png',
+            name: 'shot.png',
+            type: 'image/png',
+            size: 512,
+          },
+        ],
+        files: [
+          {
+            path: '/bucket/chat_attachments/2-b.pdf',
+            name: 'brief.pdf',
+            type: 'application/pdf',
+            size: 512,
+          },
+        ],
+      });
+    });
+
+    it('requires at least one uploaded file', async () => {
+      await expect(
+        service.uploadAttachments('event_1', 'team_1', 'user_1', {
+          images: [],
+          files: [],
+        }),
+      ).rejects.toBeInstanceOf(BadRequestException);
+    });
+
+    it('rejects uploads to a closed event', async () => {
+      prisma.hackathonEvent.findUnique.mockResolvedValue({ status: 'COMPLETED' });
+      await expect(
+        service.uploadAttachments('event_1', 'team_1', 'user_1', {
+          images: [uploadedFile('1-a.png', 'shot.png', 'image/png')],
+          files: [],
+        }),
+      ).rejects.toBeInstanceOf(BadRequestException);
     });
   });
 });

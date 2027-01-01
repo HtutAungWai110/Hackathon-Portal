@@ -1,4 +1,11 @@
-import { IsNotEmpty, IsString, MaxLength } from 'class-validator';
+import {
+  ArrayMaxSize,
+  IsArray,
+  IsNotEmpty,
+  IsOptional,
+  IsString,
+  MaxLength,
+} from 'class-validator';
 
 export class SendChatMessageDto {
   @IsString()
@@ -20,4 +27,12 @@ export class SendChatMessageDto {
   @IsNotEmpty()
   @MaxLength(16_000)
   readonly ciphertext: string;
+
+  /** Uploaded attachment paths; multiple images are grouped in one array. */
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(16)
+  @IsString({ each: true })
+  @MaxLength(500, { each: true })
+  readonly filePath?: string[];
 }

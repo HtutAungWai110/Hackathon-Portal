@@ -2,15 +2,23 @@ import { BadRequestException } from '@nestjs/common';
 import { Readable } from 'node:stream';
 import {
   avatarMulterOptions,
+  chatAttachmentMulterOptions,
   eventImageMulterOptions,
+  MAX_CHAT_FILE_BYTES,
+  MAX_CHAT_FILES,
+  MAX_CHAT_IMAGES,
   MAX_EVENT_IMAGES,
   MAX_IMAGE_BYTES,
 } from './uploads.multer.js';
 
-function fileOf(mimetype: string): Express.Multer.File {
+function fileOf(
+  mimetype: string,
+  fieldname = 'images',
+  originalname = 'photo.bin',
+): Express.Multer.File {
   return {
-    fieldname: 'images',
-    originalname: 'photo.bin',
+    fieldname,
+    originalname,
     encoding: '7bit',
     mimetype,
     size: 128,
@@ -79,5 +87,49 @@ describe('avatarMulterOptions', () => {
     const [error, acceptFile] = rejected.mock.calls[0] as [unknown, boolean];
     expect(error).toBeInstanceOf(BadRequestException);
     expect(acceptFile).toBe(false);
+  });
+});
+
+describe('chatAttachmentMulterOptions', () => {
+  it('caps the size and total count across both picker groups', () => {
+    expect(chatAttachmentMulterOptions().limits).toEqual({
+      fileSize: MAX_CHAT_FILE_BYTES,
+      files: MAX_CHAT_IMAGES + MAX_CHAT_FILES,
+    });
+  });
+
+  it('accepts images on the images field and documents on the files field', () => {
+    const image = vi.fn();
+    chatAttachmentMulterOptions().fileFilter(
+      undefined,
+      fileOf('image/png', 'images'),
+      image,
+    );
+    expect(image).toHaveBeenCalledWith(null, true);
+
+    const doc = vi.fn();
+    chatAttachmentMulterOptions().fileFilter(
+      undefined,
+      fileOf('application/pdf', 'files'),
+      doc,
+    );
+    expect(doc).toHaveBeenCalledWith(null, true);
+  });
+
+  it('rejects active content and images sent through the files field', () => {
+    for (const mimetype of ['image/png', 'text/html', 'image/svg+xml']) {
+      const callback = vi.fn();
+      chatAttachmentMulterOptions().fileFilter(
+        undefined,
+        fileOf(mimetype, 'files'),
+        callback,
+      );
+      const [error, acceptFile] = callback.mock.calls[0] as [
+        unknown,
+        boolean,
+      ];
+      expect(error).toBeInstanceOf(BadRequestException);
+      expect(acceptFile).toBe(false);
+    }
   });
 });

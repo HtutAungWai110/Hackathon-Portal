@@ -61,11 +61,11 @@ belong in the owning feature's CSS or in `client/src/index.css`.
     │   ├── events/           catalogue service, public controller, DTOs
     │   ├── teams/            event teams, membership requests, leader editing and decisions
     │   ├── todos/            team todo categories, tasks, member assignments and notifications
-    │   ├── chat/             encrypted team channel, device keys, key epochs, ciphertext messages
+    │   ├── chat/             encrypted team channel, device keys, key epochs, ciphertext messages, attachment uploads
     │   ├── admin/            admin only controllers over the same service
     │   ├── notifications/    notice inbox, socket gateway, producer and broadcast worker
     │   ├── mail/             queue, worker, templates, transports
-    │   ├── uploads/          multipart uploads and the image bucket
+    │   ├── uploads/          multipart uploads and the bucket folders
     │   ├── prisma/           PrismaService and its module
     │   ├── config/           environment validation, Redis and client origin config
     │   ├── generated/        generated Prisma client, do not edit
@@ -74,7 +74,7 @@ belong in the owning feature's CSS or in `client/src/index.css`.
     ├── docs/
     │   ├── specs/            numbered design records per feature
     │   └── scope/            scope and milestone checklist
-    ├── bucket/               uploaded event images and avatars, contents ignored
+    ├── bucket/               uploaded event images, avatars, and chat attachments, contents ignored
     ├── docker-compose.yml    Redis for the mail queue
     └── .env.example
 ```
@@ -91,9 +91,9 @@ only genuinely shared pieces move up to `components/` or `lib/`.
 | `features/auth/` | Login and signup screens, `RequireSession` / `RequireAdmin` / `RedirectIfAuthenticated`, the session query, the Zustand identity mirror |
 | `features/home/` | The landing page: what the portal is, how it works, and the event calendar |
 | `features/profile/` | The signed in account screen: identity card, avatar upload using the shared crop dialog, and display-name form |
-| `features/hackathon/` | Public calendar and cards, the event page, the image lightbox, description rendering, the Register action with its application form, the team board with create/edit, join requests and leader decisions, the dedicated team workspace page (inline encrypted chat inbox plus team dossier and a todo board with categories, tasks, and member assignments; a `todo.assigned` link scrolls to and highlights the referenced task), the nav Teams quick-access list of joined teams, and the `Your application` page that shows the organiser's decision |
+| `features/hackathon/` | Public calendar and cards, the event page, the image lightbox, description rendering, the Register action with its application form, the team board with create/edit, join requests and leader decisions, the dedicated team workspace page (inline encrypted chat inbox plus team dossier and a todo board with categories, tasks, member assignments, and a progress analytics chart above the list; a `todo.assigned` link scrolls to and highlights the referenced task), the nav Teams quick-access list of joined teams, and the `Your application` page that shows the organiser's decision |
 | `features/admin/` | Dashboard, create and edit forms, sponsor picker, image and background fields, the event ledger, the applications drawer, the registrations page with status filtering and applicant avatars, and the themed accept/reject confirm dialog |
-| `features/chat/` | Browser device keys and Web Crypto helpers, IndexedDB key storage, the nav chat inbox (separate from notifications), draggable and resizable floating chat windows, the shared conversation panel also embedded in the team workspace page, localStorage transcript/read cache, member presence roster and green online dots, cursor paginated and infinite-scroll encrypted transcript, composer with a searchable emoji panel, `:shortcode:` emoji decoding, and a scroll-loading GIPHY GIF picker with encrypted GIF messages, chat avatar with team-name initials fallback, leader-only avatar upload, and leader/member chat actions |
+| `features/chat/` | Browser device keys and Web Crypto helpers, IndexedDB key storage, the nav chat inbox (separate from notifications), draggable and resizable floating chat windows, the shared conversation panel also embedded in the team workspace page, localStorage transcript/read cache, member presence roster and green online dots, cursor paginated and infinite-scroll encrypted transcript, composer with a searchable emoji panel, `:shortcode:` emoji decoding, a "+" attachment picker split into images and other files with multi-select uploads, where picked images open a preview popup with Cancel and Send before uploading (multiple images render as one grouped gallery with a modal carousel viewer), and a scroll-loading GIPHY GIF picker with encrypted GIF messages, chat avatar with team-name initials fallback, leader-only avatar upload, and leader/member chat actions |
 | `features/messages/` | The global message store (action receipts plus incoming chat message toasts), its 0.5-second FIFO queue, and the animated stack |
 | `features/notifications/` | The unread inbox API, the bell panel (rendered in a portal so the page cannot clip or paint over it), the queued arrival toaster, the read marks, and the realtime notification socket hooks |
 | `lib/` | `apiFetch` (Bearer token plus one refresh on `401`), session API, Better Auth client, query client, error mapping, description parser, date formatting, validation rules, shared realtime socket, delayed toast queue, and bundled alert sounds |
@@ -136,9 +136,9 @@ and `PrismaService` owns persistence.
 | `events/` | Public event reads, registration status, applications, sponsor and event writes |
 | `teams/` | Team listing, creation, leader editing, join requests (notifying the leader with the requester `userId`), leader accept/reject decisions, and the signed in caller's approved team summaries across events for the nav |
 | `todos/` | Team todo categories and tasks with member assignments: leader-only create/edit/delete of categories and tasks, leader-only assign/unassign of approved members, task status transitions, and a `todo.assigned` notification to the assignee |
-| `chat/` | One encrypted channel per team, browser device public keys, per-device wrapped group-key epochs, ciphertext messages, chat-only notices/inbox, realtime broadcasts, leader-only avatar upload |
+| `chat/` | One encrypted channel per team, browser device public keys, per-device wrapped group-key epochs, ciphertext messages, grouped attachment path arrays, chat-only notices/inbox, realtime broadcasts, leader-only avatar upload, and multi-file chat attachment uploads |
 | `admin/` | `@Roles(['admin'])` controllers for events, sponsors, companies, applications, ping |
-| `uploads/` | Multipart image upload under multer, writes event images to `bucket/event_images/` and avatars to `bucket/avatar/` |
+| `uploads/` | Multipart uploads under multer, writes event images to `bucket/event_images/`, avatars to `bucket/avatar/`, and chat attachments to `bucket/chat_attachments/` |
 | `mail/` | BullMQ queue producer, worker, templates, SMTP and log transports |
 | `notifications/` | Notice inbox: REST list, socket gateway, in-memory presence map (`PresenceService`), producer (`NotificationsService.notify`) and the worker that stores rows and broadcasts |
 | `prisma/` | The single `PrismaService` |
@@ -188,8 +188,9 @@ There is no global route prefix.
 | `GET` | `/events/:eventId/teams/:teamId/chat?deviceId=<id>` | approved team member | Chat snapshot: roster, device public keys, epochs, the caller device's wrapped keys, the latest ciphertext page, and `nextCursor` |
 | `GET` | `/events/:eventId/teams/:teamId/chat/messages?deviceId=<id>&before=<messageId>&limit=<1-50>` | approved team member | Older ciphertext page strictly before the cursor message, returned chronologically with the next `nextCursor` |
 | `POST` | `/events/:eventId/teams/:teamId/chat/epochs` | approved team member | Publish a new group-key epoch with one wrapped key per approved team device |
-| `POST` | `/events/:eventId/teams/:teamId/chat/messages` | approved team member | Store one AES-GCM ciphertext message under the latest epoch; `409` if the epoch is stale; rate-limited to 5 messages per second |
+| `POST` | `/events/:eventId/teams/:teamId/chat/messages` | approved team member | Store one AES-GCM ciphertext message under the latest epoch, with an optional `filePath` array of uploaded attachment paths; `409` if the epoch is stale; rate-limited to 5 messages per second |
 | `POST` | `/events/:eventId/teams/:teamId/chat/avatar` | team leader | Upload a chat avatar image (multipart `image` field); stored under `bucket/avatar/`; rate-limited to 5 requests per second |
+| `POST` | `/events/:eventId/teams/:teamId/chat/attachments` | approved team member | Multipart upload with `images` (up to 8) and `files` (up to 8) fields; returns `{ images, files }` metadata stored under `bucket/chat_attachments/` |
 | `GET` | `/admin/events` | admin | Every event, drafts included, with `registrationCount` |
 | `POST` | `/admin/events` | admin | Create an event |
 | `GET` | `/admin/events/:id` | admin | Read one event whatever its status |
@@ -208,7 +209,7 @@ There is no global route prefix.
 | `GET` | `/admin/companies` | admin | Company picker options |
 | `POST` | `/admin/uploads/event-images` | admin | `{ urls }`, up to 8 images |
 | `POST` | `/admin/uploads/event-background` | admin | `{ url }`, one header image |
-| `GET` | `/bucket/...` | public | Static uploaded images |
+| `GET` | `/bucket/...` | public | Static uploaded images, avatars, and chat attachments |
 
 `/auth/*` is handled by Better Auth middleware, so Nest guards and pipes never see it. Every
 other application route accepts only `Authorization: Bearer <accessToken>`; the Better Auth
@@ -253,7 +254,7 @@ survives route changes while the shell is mounted and is released when the last 
 | `ChatDevice` | One browser's public P-256 chat key: client-generated `id`, `userId`, `publicKeyJwk`; private keys stay in the browser |
 | `ChatKeyEpoch` | A group-key generation for a channel: creator user and device, timestamp; the AES key itself is never stored |
 | `ChatKeyEnvelope` | One epoch's group key wrapped for one recipient device with ECDH and AES-GCM; unique `(epochId, recipientDeviceId)` |
-| `ChatMessage` | One encrypted message: channel, sender user and device, epoch, `iv`, `ciphertext`, timestamp |
+| `ChatMessage` | One encrypted message: channel, sender user and device, epoch, `iv`, `ciphertext`, `file_path` text array of attachment paths, timestamp |
 | `ChatNotice` | One chat-only alert for a member (`CHANNEL_CREATED` or `ADDED_TO_CHANNEL`): user, channel, optional actor, message, `read`, timestamp; never written to `Notification` |
 | `HackathonEvent` | Title, description, schedule, deadline, location, images, status |
 | `Company` | A sponsor organisation |
@@ -287,7 +288,10 @@ A team's chat is created by its leader while the event is `PUBLISHED`; the uniqu
 enforces one channel per team, and there are no direct messages or direct channels. Approved team
 members encrypt messages in the browser with an AES-256-GCM group key; GIF messages from the GIPHY
 picker are encrypted the same way as a prefixed JSON descriptor (GIPHY id, media URL, dimensions,
-title), and emoji are sent as Unicode inside the encrypted text; typed `:shortcode:` tokens in the
+title), and emoji are sent as Unicode inside the encrypted text; the composer's "+" menu splits
+uploads into images and other files (images are previewed in a popup and only upload on Send; Cancel discards them), uploads multiple files at once under `bucket/chat_attachments/`,
+stores their paths in the message's `file_path` array, and encrypts attachment metadata as a
+prefixed JSON descriptor; multiple images in one message render as a grouped gallery and open in a modal image carousel. Typed `:shortcode:` tokens in the
 curated emoji set are decoded when sending and after decryption, so the server still stores only
 ciphertext. Each epoch's key is wrapped
 once per registered browser device using ECDH P-256 + HKDF-SHA256 + AES-256-GCM, and the API stores

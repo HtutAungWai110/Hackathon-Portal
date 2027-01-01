@@ -2,6 +2,8 @@ import { join } from 'node:path';
 import {
   avatarUrl,
   avatarsDirectory,
+  chatAttachmentsDirectory,
+  chatAttachmentUrl,
   eventImagesDirectory,
   eventImageUrl,
   resolveBucketRoot,
@@ -25,5 +27,14 @@ describe('bucket paths', () => {
   it('keeps avatars in their own folder under /bucket/avatar', () => {
     expect(avatarsDirectory()).toBe(join(process.cwd(), 'bucket', 'avatar'));
     expect(avatarUrl('me.png')).toBe('/bucket/avatar/me.png');
+  });
+
+  it('keeps chat attachments in their own folder under /bucket/chat_attachments', () => {
+    expect(chatAttachmentsDirectory()).toBe(
+      join(process.cwd(), 'bucket', 'chat_attachments'),
+    );
+    expect(chatAttachmentUrl('doc.pdf')).toBe(
+      '/bucket/chat_attachments/doc.pdf',
+    );
   });
 });

@@ -12,9 +12,15 @@ import {
   type DecryptedChatMessage,
 } from './chat-cache';
 import { presenceLabel, useChatPresence } from './chat-presence';
-import type { ChatGif, OutgoingChatMessage } from './chat-payload';
+import {
+  summarizeChatAttachments,
+  type ChatAttachment,
+  type ChatAttachments,
+  type ChatGif,
+  type OutgoingChatMessage,
+} from './chat-payload';
 import { chatErrorMessage, useTeamChat } from './use-chat';
-import { uploadChatAvatar } from './chat-api';
+import { uploadChatAttachments, uploadChatAvatar } from './chat-api';
 import { pushMessage } from '../messages/message-store';
 
 type ChatConversationProps = {
@@ -64,6 +70,8 @@ export function ChatConversation({
     id: string;
     text: string;
     gif: ChatGif | null;
+    images: ChatAttachment[];
+    files: ChatAttachment[];
   }[]>([]);
   const ghostSeqRef = useRef(1);
   const initialScrollRef = useRef(false);
@@ -162,9 +170,22 @@ export function ChatConversation({
     const matched = messages.some(
       (item) =>
         item.message.senderId === userId &&
-        (ghost.gif !== null
-          ? item.gif?.id === ghost.gif.id
-          : item.gif === null && item.text !== null && item.text === ghost.text)
+        (ghost.images.length > 0 || ghost.files.length > 0
+          ? item.images.length === ghost.images.length &&
+            item.files.length === ghost.files.length &&
+            item.images.every(
+              (image, index) => image.path === ghost.images[index].path,
+            ) &&
+            item.files.every(
+              (file, index) => file.path === ghost.files[index].path,
+            )
+          : ghost.gif !== null
+            ? item.gif?.id === ghost.gif.id
+            : item.images.length === 0 &&
+              item.files.length === 0 &&
+              item.gif === null &&
+              item.text !== null &&
+              item.text === ghost.text)
     );
     return !matched;
   });
@@ -270,15 +291,33 @@ export function ChatConversation({
   function handleGhostSend(message: OutgoingChatMessage): string {
     const ghostId = `ghost-${ghostSeqRef.current}`;
     ghostSeqRef.current += 1;
+    const images =
+      message.kind === 'attachments' ? message.attachments.images : [];
+    const files =
+      message.kind === 'attachments' ? message.attachments.files : [];
     setGhostMessages((prev) => [
       ...prev,
       {
         id: ghostId,
-        text: message.kind === 'gif' ? 'GIF' : message.text,
+        text:
+          message.kind === 'gif'
+            ? 'GIF'
+            : message.kind === 'text'
+              ? message.text
+              : summarizeChatAttachments(images, files),
         gif: message.kind === 'gif' ? message.gif : null,
+        images,
+        files,
       },
     ]);
     return ghostId;
+  }
+
+  async function handleUploadAttachments(input: {
+    images: File[];
+    files: File[];
+  }): Promise<ChatAttachments> {
+    return uploadChatAttachments(eventId, teamId, input);
   }
 
   function handleGhostRemove(ghostId: string): void {
@@ -305,6 +344,7 @@ export function ChatConversation({
       epochId: '',
       iv: '',
       ciphertext: '',
+      filePath: [...ghost.images, ...ghost.files].map((item) => item.path),
       createdAt: new Date().toISOString(),
       sender: {
         id: userId,
@@ -314,6 +354,8 @@ export function ChatConversation({
     },
     text: ghost.text,
     gif: ghost.gif,
+    images: ghost.images,
+    files: ghost.files,
     decryptionFailed: false,
   }));
 
@@ -549,6 +591,7 @@ export function ChatConversation({
           onSend={sendMessage}
           onGhostSend={handleGhostSend}
           onGhostRemove={handleGhostRemove}
+          onUploadAttachments={handleUploadAttachments}
         />
       ) : null}
     </div>

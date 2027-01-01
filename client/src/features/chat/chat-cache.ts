@@ -1,12 +1,19 @@
 import { useSyncExternalStore } from 'react';
 import type { ChatMessage } from './chat-api';
 import { decodeEmojiShortcodes } from './chat-emoji';
-import { normalizeChatGif, type ChatGif } from './chat-payload';
+import {
+  normalizeChatAttachments,
+  normalizeChatGif,
+  type ChatAttachment,
+  type ChatGif,
+} from './chat-payload';
 
 export type DecryptedChatMessage = {
   message: ChatMessage;
   text: string | null;
   gif: ChatGif | null;
+  images: ChatAttachment[];
+  files: ChatAttachment[];
   decryptionFailed: boolean;
 };
 
@@ -138,6 +145,8 @@ export function mergeDecryptedMessages(
         ...item,
         text: previous.text,
         gif: previous.gif,
+        images: previous.images,
+        files: previous.files,
       });
     } else {
       byId.set(item.message.id, item);
@@ -156,11 +165,19 @@ export function readCachedMessages(
   if (!Array.isArray(rows)) {
     return [];
   }
-  return rows.filter(isDecryptedMessage).map((row) => ({
-    ...row,
-    text: row.text === null ? null : decodeEmojiShortcodes(row.text),
-    gif: normalizeChatGif(row.gif),
-  }));
+  return rows.filter(isDecryptedMessage).map((row) => {
+    const attachments = normalizeChatAttachments({
+      images: Array.isArray(row.images) ? row.images : [],
+      files: Array.isArray(row.files) ? row.files : [],
+    });
+    return {
+      ...row,
+      text: row.text === null ? null : decodeEmojiShortcodes(row.text),
+      gif: normalizeChatGif(row.gif),
+      images: attachments?.images ?? [],
+      files: attachments?.files ?? [],
+    };
+  });
 }
 
 export function cachedMessageText(

@@ -34,6 +34,7 @@ import {
   wrapGroupKey,
 } from './chat-crypto';
 import {
+  attachmentPathsOf,
   decodeChatPayload,
   encodeOutgoingMessage,
   type OutgoingChatMessage,
@@ -118,7 +119,14 @@ async function decryptMessages(
     messages.map(async (message): Promise<DecryptedChatMessage> => {
       const groupKey = keys.get(message.epochId);
       if (groupKey === undefined) {
-        return { message, text: null, gif: null, decryptionFailed: false };
+        return {
+          message,
+          text: null,
+          gif: null,
+          images: [],
+          files: [],
+          decryptionFailed: false,
+        };
       }
       try {
         const raw = await decryptChatMessage({
@@ -135,10 +143,19 @@ async function decryptMessages(
           message,
           text: decoded.text,
           gif: decoded.gif,
+          images: decoded.images,
+          files: decoded.files,
           decryptionFailed: false,
         };
       } catch {
-        return { message, text: null, gif: null, decryptionFailed: true };
+        return {
+          message,
+          text: null,
+          gif: null,
+          images: [],
+          files: [],
+          decryptionFailed: true,
+        };
       }
     }),
   );
@@ -306,9 +323,11 @@ async function sendEncryptedMessage(input: {
       'This device could not unlock the current chat key. Reload the chat and try again.',
     );
   }
+  const plaintext = encodeOutgoingMessage(input.message);
+  const filePath = attachmentPathsOf(input.message);
   const encrypted = await encryptChatMessage({
     groupKey: session.latestEpochKey,
-    plaintext: encodeOutgoingMessage(input.message),
+    plaintext,
     channelId: session.state.channel.id,
     epochId: session.latestEpochId,
     senderId: input.userId,
@@ -319,6 +338,7 @@ async function sendEncryptedMessage(input: {
     epochId: session.latestEpochId,
     iv: encrypted.iv,
     ciphertext: encrypted.ciphertext,
+    ...(filePath.length > 0 ? { filePath } : {}),
   });
 }
 
@@ -489,6 +509,8 @@ export function useTeamChat(input: {
             message,
             text: decoded.text,
             gif: decoded.gif,
+            images: decoded.images,
+            files: decoded.files,
             decryptionFailed: false,
           },
         ]);

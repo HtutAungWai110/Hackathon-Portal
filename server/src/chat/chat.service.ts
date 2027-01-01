@@ -18,6 +18,8 @@ import type { ChatPublicKey } from './chat.types.js';
 const TEAM_ROLE_ORDER = { LEADER: 0, MEMBER: 1 } as const;
 const DEFAULT_PAGE_SIZE = 25;
 const MAX_PAGE_SIZE = 50;
+const MAX_MESSAGE_FILE_PATHS = 16;
+const CHAT_ATTACHMENT_PATH = /^\/bucket\/chat_attachments\/[A-Za-z0-9][A-Za-z0-9._-]*$/;
 
 const CHANNEL_SELECT = {
   id: true,
@@ -56,6 +58,7 @@ const MESSAGE_SELECT = {
   epochId: true,
   iv: true,
   ciphertext: true,
+  filePath: true,
   createdAt: true,
   sender: { select: { id: true, name: true, image: true } },
 } satisfies Prisma.ChatMessageSelect;
@@ -163,8 +166,21 @@ export type ChatMessageView = {
   epochId: string;
   iv: string;
   ciphertext: string;
+  filePath: string[];
   createdAt: Date;
   sender: { id: string; name: string; image: string | null };
+};
+
+export type ChatUploadedAttachmentView = {
+  path: string;
+  name: string;
+  type: string;
+  size: number;
+};
+
+export type ChatAttachmentsView = {
+  images: ChatUploadedAttachmentView[];
+  files: ChatUploadedAttachmentView[];
 };
 
 export type ChatMessagesPage = {
@@ -271,6 +287,47 @@ function nonBlank(value: string, message: string): string {
   return result;
 }
 
+function safeOriginalName(value: string): string {
+  const base = value.split(/[\\/]/).pop() ?? '';
+  const cleaned = Array.from(base)
+    .filter((character) => {
+      const code = character.charCodeAt(0);
+      return code >= 0x20 && code !== 0x7f;
+    })
+    .join('')
+    .trim()
+    .slice(0, 180);
+  return cleaned.length > 0 ? cleaned : 'attachment';
+}
+
+function normalizeMessageFilePaths(value: string[] | undefined): string[] {
+  if (value === undefined || value.length === 0) {
+    return [];
+  }
+  if (value.length > MAX_MESSAGE_FILE_PATHS) {
+    throw new BadRequestException('Too many attachments on one message.');
+  }
+  const seen = new Set<string>();
+  const paths: string[] = [];
+  for (const raw of value) {
+    const candidate = nonBlank(raw, 'Attachment paths cannot be empty.');
+    if (
+      !CHAT_ATTACHMENT_PATH.test(candidate) ||
+      candidate.includes('..')
+    ) {
+      throw new BadRequestException(
+        'Attachment paths must point at chat uploads.',
+      );
+    }
+    if (seen.has(candidate)) {
+      throw new BadRequestException('Each attachment can appear only once.');
+    }
+    seen.add(candidate);
+    paths.push(candidate);
+  }
+  return paths;
+}
+
 function mapChannel(row: {
   id: string;
   teamId: string;
@@ -309,6 +366,7 @@ function mapMessage(row: {
   epochId: string;
   iv: string;
   ciphertext: string;
+  filePath: string[];
   createdAt: Date;
   sender: { id: string; name: string; image: string | null };
 }): ChatMessageView {
@@ -503,6 +561,41 @@ export class ChatService {
       select: CHANNEL_SELECT,
     });
     return mapChannel(updated);
+  }
+
+  /**
+   * Store chat attachment files in the bucket and return their public paths
+   * plus display metadata. Both fields are uploaded in one multipart request;
+   * the client sends the returned paths with one encrypted message.
+   */
+  async uploadAttachments(
+    eventId: string,
+    teamId: string,
+    userId: string,
+    files: {
+      images: Express.Multer.File[];
+      files: Express.Multer.File[];
+    },
+  ): Promise<ChatAttachmentsView> {
+    await this.requireOpenEvent(eventId);
+    await this.requireTeam(eventId, teamId);
+    await this.requireApprovedMember(eventId, teamId, userId);
+    await this.requireChannel(teamId);
+    if (files.images.length + files.files.length === 0) {
+      throw new BadRequestException('Attach at least one image or file.');
+    }
+    const mapFile = (
+      file: Express.Multer.File,
+    ): ChatUploadedAttachmentView => ({
+      path: this.uploads.chatAttachmentPublicUrl(file.filename),
+      name: safeOriginalName(file.originalname),
+      type: file.mimetype,
+      size: file.size,
+    });
+    return {
+      images: files.images.map(mapFile),
+      files: files.files.map(mapFile),
+    };
   }
 
   /**
@@ -883,6 +976,7 @@ export class ChatService {
         epochId: epoch.id,
         iv: nonBlank(input.iv, 'A chat message needs an IV.'),
         ciphertext: nonBlank(input.ciphertext, 'A chat message needs ciphertext.'),
+        filePath: normalizeMessageFilePaths(input.filePath),
       },
       select: MESSAGE_SELECT,
     });

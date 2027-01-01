@@ -74,6 +74,28 @@ are enough for a group-key protocol, so no new client dependency is required.
   browser and GIPHY; the API never sees the search query or chosen GIF. The picker loads the
   next page automatically from a sentinel observed inside the scrollable grid and only shows a
   loading/retry status at the end.
+- **File attachments**: the composer has a "+" attachment menu split into two pickers:
+  **Images** (JPEG, PNG, WebP, AVIF, GIF; up to 8 per message) and **Other files** (PDF, text,
+  CSV, JSON, zip, office documents, audio, and video; up to 8 per message, 10 MB each). Both
+  pickers accept multiple files. Picked images open a confirmation popup that previews the
+  chosen thumbnails with **Cancel** and **Send**; nothing uploads until **Send**, and **Cancel**
+  (or Escape/backdrop) discards the selection and revokes its object URLs. Other files upload
+  immediately. Confirmed batches upload in one multipart request to
+  `POST /events/:eventId/teams/:teamId/chat/attachments` with `images` and `files` fields. The
+  server validates the uploader is an approved member, the event is `PUBLISHED`, the channel
+  exists, and the declared MIME types are allowed (HTML, SVG, XML, and scripts are rejected
+  because files are served from the API origin). Files land under
+  `bucket/chat_attachments/` and are served at `/bucket/chat_attachments/`. The response returns
+  grouped `{ images, files }` metadata (`path`, `name`, `type`, `size`). The client encrypts a
+  `chat-files:v1:` prefixed JSON descriptor with the same image/file metadata and sends the
+  stored paths as the message's `filePath` array, which is persisted in the `file_path` text
+  array column of `ChatMessage`; multiple image uploads stay grouped in one message and render
+  as a gallery (single image shown full, multiple images in a grid), while other files render as
+  download links with name and size. Clicking a gallery thumbnail opens a modal image carousel
+  for that message's images with previous/next controls, a position counter, ArrowLeft/ArrowRight
+  keys, touch swipe, and Escape/backdrop close. Inbox previews and toasts summarize attachments (for
+  example `2 photos` or `brief.pdf`). Decrypted attachment paths are validated to stay under
+  `/bucket/chat_attachments/` before rendering.
 - **Emoji**: the composer has a searchable, category-tabbed emoji panel that inserts Unicode
   emoji at the textarea cursor. Emoji travel as UTF-8 inside the encrypted message text; known
   `:shortcode:` tokens are decoded on send and when decrypting messages/reading cached
@@ -161,10 +183,10 @@ are enough for a group-key protocol, so no new client dependency is required.
 | `ChatDevice` | `id`, `userId`, `publicKeyJwk`, `createdAt`, `lastSeenAt` | Client-generated id; public P-256 JWK only; cascades with user |
 | `ChatKeyEpoch` | `id`, `channelId`, `creatorUserId`, `creatorDeviceId`, `createdAt` | Cascades with channel, creator, and creator device; ordered newest first |
 | `ChatKeyEnvelope` | `id`, `epochId`, `recipientUserId`, `recipientDeviceId`, `iv`, `ciphertext`, `createdAt` | Unique `(epochId, recipientDeviceId)`; cascades with epoch, recipient user, and device |
-| `ChatMessage` | `id`, `channelId`, `senderId`, `senderDeviceId`, `epochId`, `iv`, `ciphertext`, `createdAt` | Cascades with channel, sender, device, and epoch; indexed by channel and time |
+| `ChatMessage` | `id`, `channelId`, `senderId`, `senderDeviceId`, `epochId`, `iv`, `ciphertext`, `file_path` (`String[]`), `createdAt` | Cascades with channel, sender, device, and epoch; indexed by channel and time; `file_path` groups attachment paths for one message (including multiple images) |
 | `ChatNotice` | `id`, `userId`, `channelId`, `actorId?`, `kind`, `message`, `read`, `createdAt` | Separate from `Notification`; cascades with receiver and channel, actor set null on delete |
 
-Migrations: `20261225120000_add_team_chat`, `20261225150000_add_chat_notices`, `20261226000000_add_chat_channel_image`.
+Migrations: `20261225120000_add_team_chat`, `20261225150000_add_chat_notices`, `20261226000000_add_chat_channel_image`, `20270101120000_add_chat_message_file_path`.
 
 ## API surface
 
@@ -179,8 +201,9 @@ Migrations: `20261225120000_add_team_chat`, `20261225150000_add_chat_notices`, `
 | `/events/:eventId/teams/:teamId/chat?deviceId=...` | GET | approved team member | Channel, approved roster, active device public keys, epochs newest first, caller device's envelopes, the latest page of ciphertext messages (default 25), and `nextCursor`; `404` if no channel |
 | `/events/:eventId/teams/:teamId/chat/messages?deviceId=...&before=<id>&limit=<1-50>` | GET | approved team member | Older ciphertext page strictly before the cursor message, returned chronologically with the next `nextCursor`; `400` for a cursor outside the channel |
 | `/events/:eventId/teams/:teamId/chat/epochs` | POST | approved team member | Body `{ deviceId, envelopes: [{ recipientDeviceId, iv, ciphertext }] }`; must cover every registered device of the approved team and include the creator device |
-| `/events/:eventId/teams/:teamId/chat/messages` | POST | approved team member | Body `{ deviceId, epochId, iv, ciphertext }`; epoch must be the channel's latest and the sender device must have an envelope for it; limited to 5 messages per second via `WithArcjetRouteRateLimit('1s', 5)`. |
+| `/events/:eventId/teams/:teamId/chat/messages` | POST | approved team member | Body `{ deviceId, epochId, iv, ciphertext, filePath? }`; epoch must be the channel's latest and the sender device must have an envelope for it; `filePath` is an array of `/bucket/chat_attachments/...` paths (max 16); limited to 5 messages per second via `WithArcjetRouteRateLimit('1s', 5)`. |
 | `/events/:eventId/teams/:teamId/chat/avatar` | POST | team leader | Multipart `image` field; uploads a chat avatar. Stored under `bucket/avatar/` and served at `/bucket/avatar/`. Limited to 5 requests per second via `WithArcjetRouteRateLimit('1s', 5)`. |
+| `/events/:eventId/teams/:teamId/chat/attachments` | POST | approved team member | Multipart `images` (up to 8) and `files` (up to 8) fields; allowed types only, 10 MB per file; returns `{ images, files }` metadata stored under `bucket/chat_attachments/` and served at `/bucket/chat_attachments/`. |
 
 Realtime events on the existing authenticated socket:
 
@@ -234,13 +257,22 @@ Realtime events on the existing authenticated socket:
   ghost is replaced by the confirmed server message when it arrives, and removed if the send fails.
   Live incoming chat messages and chat notices also reach the global message toaster through
   `useChatInboxSocket`, with their decrypted text when available and the message alert sound when shown.
+  The composer's "+" attachment menu offers **Images** and **Other files** pickers, both
+  multi-select; picking images opens a preview popup with **Cancel** and **Send** buttons
+  (Cancel/Escape discards the selection, Send uploads the batch), while picking other files
+  uploads immediately. A confirmed batch sends one optimistic ghost message and renders image
+  attachments grouped in a gallery (click a thumbnail to open its modal image carousel) while
+  other files appear as file links. Attachment metadata,
+  uploads, and rendered messages are cached with the transcript.
 
 ## Tests
 
 - `src/chat/chat.service.spec.ts` covers device registration, leader-only single-channel creation,
   channel notices, approval-driven notices, the chat inbox list/read routes, approved-member reads,
-  cursor pages and invalid cursors, epoch coverage, latest-epoch message writes, closed-event writes,
-  and broadcasts.
+  cursor pages and invalid cursors, epoch coverage, latest-epoch message writes, grouped
+  attachment path validation/persistence, attachment uploads, closed-event writes, and broadcasts.
+- `src/uploads/uploads.multer.spec.ts` and the upload config/service specs cover the
+  `chat_attachments` bucket folder and image/other-file type filters for chat uploads.
 - `src/notifications/notifications.gateway.spec.ts` covers the 15-second heartbeat lifecycle,
   heartbeat acknowledgement timeouts, presence snapshots and online/offline broadcasts, multiple
   sockets per user, unauthenticated socket rejection, and distinct user-room broadcasts.

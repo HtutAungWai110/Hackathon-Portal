@@ -9,6 +9,9 @@ export const EVENT_IMAGES_FOLDER = 'event_images';
 /** Where account avatars live inside the bucket. */
 export const AVATAR_FOLDER = 'avatar';
 
+/** Where encrypted team chat attachments live inside the bucket. */
+export const CHAT_ATTACHMENTS_FOLDER = 'chat_attachments';
+
 /** The prefix `useStaticAssets` serves the bucket under. */
 export const BUCKET_URL_PREFIX = '/bucket';
 
@@ -41,4 +44,14 @@ export function avatarsDirectory(): string {
 /** The value a user stores in `image` for an uploaded avatar. */
 export function avatarUrl(filename: string): string {
   return `${BUCKET_URL_PREFIX}/${AVATAR_FOLDER}/${filename}`;
+}
+
+/** `<bucket>/chat_attachments`, absolute. */
+export function chatAttachmentsDirectory(): string {
+  return join(resolveBucketRoot(), CHAT_ATTACHMENTS_FOLDER);
+}
+
+/** The value a chat message stores in `filePath` for an uploaded attachment. */
+export function chatAttachmentUrl(filename: string): string {
+  return `${BUCKET_URL_PREFIX}/${CHAT_ATTACHMENTS_FOLDER}/${filename}`;
 }
